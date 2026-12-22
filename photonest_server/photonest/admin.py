@@ -24,6 +24,7 @@ class PostAdmin(admin.ModelAdmin):
     list_display = ('id', 'user', 'school_class', 'uploaded_at', 'media_count', 'like_count', 'favorites_count')
     list_filter = ('school_class', 'uploaded_at')
     search_fields = ('user__username', 'description')
+    list_select_related = ('user', 'school_class')
     filter_horizontal = ('likes', 'favorites')
     readonly_fields = ('uploaded_at', 'like_count', 'media_count', 'favorites_count')
     

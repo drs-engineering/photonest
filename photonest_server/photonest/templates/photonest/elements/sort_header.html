@@ -1,0 +1,6 @@
+{% load photonest_tags %}
+<th scope="col" class="{% if not first %}text-right{% endif %}" {% if sort == field %}aria-sort="ascending"{% elif sort|slice:"1:" == field %}aria-sort="descending"{% endif %}>
+  <a href="{% sort_url param field sort %}" class="inline-flex min-h-10 items-center gap-1 rounded px-1 hover:text-base-content {% if sort == field or sort|slice:'1:' == field %}font-bold text-base-content{% endif %}">
+    {{ label }}{% if sort == field %}{% icon "arrow-up" "size-3.5" %}{% elif sort|slice:"1:" == field %}{% icon "arrow-down" "size-3.5" %}{% endif %}
+  </a>
+</th>

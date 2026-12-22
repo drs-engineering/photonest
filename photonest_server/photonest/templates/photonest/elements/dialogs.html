@@ -1,0 +1,60 @@
+{% load photonest_tags %}
+{# Je ein Dialog für die ganze Seite. app.js füllt ihn beim Öffnen mit dem jeweiligen Beitrag. #}
+
+<dialog id="post-dialog" class="modal max-md:modal-bottom" aria-label="Beitrag">
+  <div class="modal-box max-h-[96dvh] max-w-6xl overflow-y-auto p-0">
+    <button type="button" data-dialog-close class="btn btn-circle btn-sm absolute top-3 right-3 z-10 size-10" aria-label="Schließen">{% icon "x" %}</button>
+    <div data-dialog-body></div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button aria-label="Schließen"></button></form>
+</dialog>
+
+<dialog id="upload-dialog" class="modal max-md:modal-bottom" aria-labelledby="upload-title">
+  <div class="modal-box max-h-[96dvh] max-w-xl">
+    <button type="button" data-dialog-close class="btn btn-circle btn-ghost btn-sm absolute top-3 right-3 size-10" aria-label="Schließen">{% icon "x" %}</button>
+    <h2 id="upload-title" class="mb-4 text-2xl font-extrabold">Neuer Beitrag</h2>
+    <div data-dialog-body></div>
+  </div>
+</dialog>
+
+<template id="dialog-loading"><div class="flex min-h-72 items-center justify-center" role="status">{% icon "loader-circle" "size-8 animate-spin" %}<span class="sr-only">Wird geladen</span></div></template>
+<template id="dialog-error">
+  <div class="flex min-h-72 flex-col items-center justify-center gap-4 p-6 text-center">
+    <p class="font-medium">Das konnte nicht geladen werden. Prüfe deine Internetverbindung.</p>
+    <button type="button" data-dialog-retry class="btn btn-neutral">Erneut versuchen</button>
+  </div>
+</template>
+
+<dialog id="confirm-dialog" class="modal" aria-labelledby="confirm-title">
+  <form method="post" class="modal-box max-w-md">
+    {% csrf_token %}
+    <input type="hidden" name="next">
+    <h2 id="confirm-title" class="text-xl font-bold"></h2>
+    <p data-confirm-body class="muted mt-2"></p>
+    <div class="modal-action">
+      <button type="button" data-dialog-close class="btn btn-ghost">Abbrechen</button>
+      <button type="submit" data-confirm-submit class="btn"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="report-dialog" class="modal" aria-labelledby="report-title">
+  <form method="post" class="modal-box max-w-md">
+    {% csrf_token %}
+    <input type="hidden" name="next">
+    <input type="hidden" name="media_number">
+    <h2 id="report-title" class="text-xl font-bold">Beitrag melden</h2>
+    <p class="muted mt-2">Der Beitrag wird sofort ausgeblendet und von den Verantwortlichen geprüft.</p>
+    <label for="report-reason" class="mt-4 mb-1.5 block font-semibold">Was stimmt nicht?</label>
+    <textarea id="report-reason" name="reason" required maxlength="220" rows="3" class="textarea w-full text-base" placeholder="Zum Beispiel: Eine Person ist ohne Einverständnis zu sehen."></textarea>
+    <div class="modal-action">
+      <button type="button" data-dialog-close class="btn btn-ghost">Abbrechen</button>
+      <button type="submit" class="btn btn-warning">{% icon "flag" "size-4" %} Melden</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="lightbox" class="m-0 h-dvh max-h-none w-screen max-w-none bg-black" aria-label="Foto in voller Größe">
+  <button type="button" data-dialog-close class="size-full cursor-zoom-out" aria-label="Schließen"><img alt="" class="size-full object-contain"></button>
+  <span class="pointer-events-none absolute top-4 right-4 rounded-full bg-black/60 p-2.5 text-white">{% icon "x" "size-6" %}</span>
+</dialog>

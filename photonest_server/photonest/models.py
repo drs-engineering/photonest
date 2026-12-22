@@ -1,8 +1,10 @@
-from django.db import models
+from django.db import models, transaction
+from django.db.models import Count, Exists, OuterRef, Subquery
+from django.db.models.functions import Coalesce
 from django.contrib.auth.models import User
 from django.utils import timezone
 from colorfield.fields import ColorField
-from django.core.validators import MaxValueValidator
+from photonest.thumbnails import delete_thumbnails
 from photonest.utils import duplicate_instance
 from auditlog.registry import auditlog
 
@@ -24,15 +26,53 @@ class SchoolClass(models.Model):
 class Media(models.Model):
     MEDIA_TYPE_CHOICES = [('photo', 'Foto'), ('video', 'Video')]
     
-    media_file = models.FileField(upload_to='photonest/%Y/%m/%d/')
+    media_file = models.FileField(upload_to='photonest/%Y/%m/%d/', db_index=True)
     media_type = models.CharField(max_length=5, choices=MEDIA_TYPE_CHOICES)
-    order = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(4)])
-    
+    order = models.PositiveSmallIntegerField(default=0)
+
     class Meta:
-        ordering = ['order']
+        ordering = ['order', 'id']
     
     def __str__(self):
         return f"{self.get_media_type_display()} #{self.order}"
+
+    def delete(self, *args, **kwargs):
+        """Löscht auch die Datei – außer ein duplizierter Post verwendet sie noch."""
+        name, storage = self.media_file.name, self.media_file.storage
+        result = super().delete(*args, **kwargs)
+
+        def remove_file():
+            if name and not Media.objects.filter(media_file=name).exists():
+                storage.delete(name)
+                delete_thumbnails(name)
+
+        transaction.on_commit(remove_file)
+        return result
+
+
+class PostQuerySet(models.QuerySet):
+    def visible(self):
+        return self.filter(is_reported=False)
+
+    def with_like_count(self):
+        likes = (
+            Post.likes.through.objects.filter(post=OuterRef('pk'))
+            .order_by().values('post').annotate(total=Count('pk')).values('total')
+        )
+        return self.annotate(_like_count=Coalesce(Subquery(likes), 0))
+
+    def for_display(self, user):
+        """Lädt alles, was eine Post-Karte braucht, mit einer festen Zahl an Abfragen."""
+        return (
+            self.with_like_count()
+            .select_related('user', 'school_class')
+            .prefetch_related('media_files')
+            .annotate(
+                is_liked=Exists(Post.likes.through.objects.filter(post=OuterRef('pk'), user=user)),
+                is_favored=Exists(Post.favorites.through.objects.filter(post=OuterRef('pk'), user=user)),
+            )
+        )
+
 
 class Post(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='posts')
@@ -50,13 +90,17 @@ class Post(models.Model):
     reported_from = models.ManyToManyField(User, related_name='reported_posts', blank=True)
     reported_at = models.DateTimeField(blank=True, null=True)
     reported_for = models.CharField(max_length=255, blank=True, null=True)
-    
+
+    objects = PostQuerySet.as_manager()
+
     @property
-    def like_count(self): return self.likes.count()
+    def like_count(self):
+        annotated = self.__dict__.get('_like_count')
+        return self.likes.count() if annotated is None else annotated
+
     @property
-    def media_count(self): return self.media_files.count()
-    @property
-    def is_favorite(self, user): return self.favorites.filter(id=user.id).exists()
+    def media_count(self):
+        return len(self.media_files.all())
     
     def mark_as_used(self, used_from, used_in=None):
         self.is_used = True
@@ -78,6 +122,7 @@ class Post(models.Model):
         self.reported_from.clear()
         self.save()
 
+    @transaction.atomic
     def duplicate(self):
         new_post = duplicate_instance(self, exclude_fields=[
             'media_files', 'likes', 'favorites', 'used_from', 'reported_from'
@@ -90,19 +135,22 @@ class Post(models.Model):
         new_post.save()
         return new_post
 
+    @transaction.atomic
     def delete(self, *args, **kwargs):
         for media in self.media_files.all():
             if media.posts.count() == 1:
-                media.media_file.delete(save=False)
                 media.delete()
-        super().delete(*args, **kwargs)
-    
+        return super().delete(*args, **kwargs)
+
     class Meta:
         verbose_name = "Post"
         verbose_name_plural = "Posts"
         ordering = ['-uploaded_at']
         permissions = [
             ("favor_post", "Can favor a post"),
+        ]
+        indexes = [
+            models.Index(fields=['is_reported', '-uploaded_at'], name='post_reported_uploaded_idx'),
         ]
     
     def __str__(self):

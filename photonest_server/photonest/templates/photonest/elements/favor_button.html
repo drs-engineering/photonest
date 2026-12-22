@@ -1,0 +1,7 @@
+{% load photonest_tags %}
+{% if perms.photonest.favor_post %}
+<button type="button" class="toggle-btn text-warning" data-toggle-url="{% url 'favor_post' post.id %}" data-toggle-key="favor-{{ post.id }}"
+  aria-pressed="{% if post.is_favored %}true{% else %}false{% endif %}" aria-label="Favorit" title="Favorit">
+  {% icon "star" "size-6" %}
+</button>
+{% endif %}

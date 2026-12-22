@@ -1,0 +1,6 @@
+{% load photonest_tags %}
+<div class="flex flex-col items-center rounded-box bg-base-200 px-6 py-16 text-center">
+  {% icon symbol|default:"images" "size-10" %}
+  <p class="mt-4 text-xl font-bold">{{ title }}</p>
+  <p class="muted mt-1 max-w-md">{{ text }}</p>
+</div>

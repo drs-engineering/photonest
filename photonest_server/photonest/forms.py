@@ -1,109 +1,131 @@
+import os
+
+import magic
 from django import forms
-from django.core.validators import FileExtensionValidator, MaxValueValidator, MaxLengthValidator
-from .models import Post, Media, SchoolClass
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Max
+
+from .models import Media, Post
+
+PHOTO_EXTENSIONS = ('jpg', 'jpeg', 'png', 'webp')
+VIDEO_EXTENSIONS = ('mp4', 'm4v', 'mov', 'webm')
+PHOTO_MIME_TYPES = ('image/jpeg', 'image/png', 'image/webp')
+
+# Für das accept-Attribut des Dateifelds
+ACCEPT = ','.join(f'.{ext}' for ext in PHOTO_EXTENSIONS + VIDEO_EXTENSIONS)
+
+
+def detect_media_type(file):
+    """'photo' oder 'video' – geprüft anhand von Endung und tatsächlichem Inhalt."""
+    extension = os.path.splitext(file.name)[1].lstrip('.').lower()
+    if extension not in PHOTO_EXTENSIONS + VIDEO_EXTENSIONS:
+        raise forms.ValidationError(
+            f'„{file.name}“: Dieser Dateityp wird nicht unterstützt. '
+            'Erlaubt sind JPG, PNG, WebP, MP4, MOV und WebM.'
+        )
+
+    file.seek(0)
+    mime = magic.from_buffer(file.read(4096), mime=True)
+    file.seek(0)
+
+    if extension in PHOTO_EXTENSIONS:
+        if mime in PHOTO_MIME_TYPES:
+            return 'photo'
+    # libmagic erkennt nicht jede Video-Variante, daher hier nur Offensichtliches ablehnen
+    elif not mime.startswith(('image/', 'text/')):
+        return 'video'
+    raise forms.ValidationError(
+        f'„{file.name}“ ist beschädigt oder enthält ein anderes Format als die Endung angibt.'
+    )
+
 
 class MultipleFileInput(forms.ClearableFileInput):
     allow_multiple_selected = True
 
-class MultipleFileField(forms.FileField):
-    def __init__(self, *args, **kwargs):
-        kwargs.setdefault("widget", MultipleFileInput())
-        super().__init__(*args, **kwargs)
+
+class MultipleMediaField(forms.FileField):
+    """Mehrere Fotos/Videos; clean() liefert eine Liste aus (Datei, Medientyp)."""
+    widget = MultipleFileInput
 
     def clean(self, data, initial=None):
-        single_file_clean = super().clean
-        if isinstance(data, (list, tuple)):
-            return [single_file_clean(d, initial) for d in data]
-        return [single_file_clean(data, initial)]
+        files = data if isinstance(data, (list, tuple)) else [data] if data else []
+        if self.required and not files:
+            raise forms.ValidationError('Bitte wähle mindestens ein Foto oder Video aus.')
+        single_clean = super().clean
+        errors, result = [], []
+        for file in files:
+            try:
+                file = single_clean(file, initial)
+                result.append((file, detect_media_type(file)))
+            except forms.ValidationError as error:
+                errors.extend(error.messages)
+        if errors:
+            raise forms.ValidationError(errors)
+        return result
+
 
 class PostForm(forms.ModelForm):
-    media_files = MultipleFileField(
-        validators=[FileExtensionValidator(allowed_extensions=['jpg', 'jpeg', 'png', 'mp4', 'mov'])],
-        required=False,
-        label='Medien (Mehrfachauswahl möglich)'
-    )
+    """Erstellt und bearbeitet Posts; beim Bearbeiten sind neue Medien optional."""
+    media_files = MultipleMediaField(label='Fotos und Videos')
 
     class Meta:
         model = Post
         fields = ['school_class', 'description']
-
-class ReportForm(forms.Form):
-    reason = forms.CharField(
-        label='Begründung',
-        widget=forms.Textarea(attrs={'placeholder': 'Warum melden Sie diesen Inhalt?', 'rows': 4}),
-        max_length=255
-    )
-
-class PostEditForm(forms.ModelForm):
-    new_media_files = MultipleFileField(
-        validators=[FileExtensionValidator(allowed_extensions=['jpg', 'jpeg', 'png', 'mp4', 'mov', 'svg'])],
-        required=False,
-        label='Neue Medien (Mehrfachauswahl möglich)'
-    )
-    
-    class Meta:
-        model = Post
-        fields = ['school_class', 'description']
+        labels = {'school_class': 'Klasse', 'description': 'Beschreibung'}
         widgets = {
             'description': forms.Textarea(attrs={
-                'rows': 4,
-                'class': 'textarea w-full h-24',
-                'placeholder': 'Beschreibung des Posts...'
+                'rows': 3,
+                'placeholder': 'Was ist zu sehen? Wer, wo, wann?',
             }),
-            'school_class': forms.Select(attrs={
-                'class': 'select w-full rounded-full'
-            })
         }
-        labels = {
-            'school_class': 'Klasse',
-            'description': 'Beschreibung'
+        error_messages = {
+            'school_class': {'required': 'Bitte wähle eine Klasse aus.'},
+            'description': {'required': 'Bitte beschreibe kurz, was zu sehen ist.'},
         }
-    
+
     def __init__(self, *args, **kwargs):
-        self.user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
-        self.post = self.instance
-        self.fields['school_class'].queryset = SchoolClass.objects.all()
+        self.existing_media = self.instance.media_count if self.instance.pk else 0
+        self.fields['media_files'].required = not self.existing_media
+        self.fields['school_class'].empty_label = 'Klasse wählen'
 
-        self.fields['description'].validators = [
-            MaxLengthValidator(500)
-        ]
+    @property
+    def remaining_media(self):
+        return max(0, settings.MAX_MEDIA_PER_POST - self.existing_media)
 
-    def clean(self):
-        cleaned_data = super().clean()
-        new_media_files = self.files.getlist('new_media_files')
-        current_media_count = self.post.media_files.count() if self.post else 0
-        
-        total_media = current_media_count + len(new_media_files)
-        if total_media > 5:
+    def clean_media_files(self):
+        files = self.cleaned_data['media_files']
+        if len(files) > self.remaining_media:
             raise forms.ValidationError(
-                f"Maximal 5 Medien pro Post erlaubt. "
-                f"Aktuell {current_media_count} vorhanden, "
-                f"{len(new_media_files)} neue ausgewählt."
+                f'Ein Post kann höchstens {settings.MAX_MEDIA_PER_POST} Medien enthalten. '
+                f'Du kannst noch {self.remaining_media} hinzufügen, ausgewählt sind {len(files)}.'
             )
+        return files
 
-        for file in new_media_files:
-            content_type = file.content_type
-            if not content_type.startswith('image/') and not content_type.startswith('video/'):
-                raise forms.ValidationError(
-                    f"Ungültiger Dateityp: {content_type}. "
-                    "Nur Bilder und Videos sind erlaubt."
-                )
-        
-        return cleaned_data
-    
-    def save(self, commit=True):
+    @transaction.atomic
+    def save(self, user=None):
         post = super().save(commit=False)
-        
-        if commit:
-            post.save()
-            self.save_m2m()
-            
-            for media_file in self.files.getlist('new_media_files'):
-                media = Media.objects.create(
-                    media_file=media_file,
-                    media_type='photo' if media_file.content_type.startswith('image/') else 'video'
-                )
-                post.media_files.add(media)
-        
+        if user is not None:
+            post.user = user
+        post.save()
+
+        last = post.media_files.aggregate(last=Max('order'))['last']
+        first_order = 0 if last is None else last + 1
+        for order, (file, media_type) in enumerate(self.cleaned_data['media_files'], first_order):
+            post.media_files.add(
+                Media.objects.create(media_file=file, media_type=media_type, order=order)
+            )
         return post
+
+
+class ReportForm(forms.Form):
+    # Die Datenbankspalte fasst 255 Zeichen, inklusive angehängter Mediennummer
+    reason = forms.CharField(
+        label='Begründung',
+        max_length=220,
+        widget=forms.Textarea(attrs={
+            'rows': 3,
+            'placeholder': 'Zum Beispiel: Eine Person ist ohne Einverständnis zu sehen.',
+        }),
+    )

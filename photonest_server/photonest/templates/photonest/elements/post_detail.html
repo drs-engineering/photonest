@@ -1,0 +1,88 @@
+{% load photonest_tags %}
+{% can_manage user post as may_manage %}
+{% with medias=post.media_files.all %}
+<div class="grid md:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)]" data-post-detail>
+  <div data-carousel class="relative h-[52dvh] overflow-hidden bg-neutral-900 md:h-[min(80dvh,44rem)] {% if not in_dialog %}rounded-box md:rounded-r-none{% endif %}">
+    <div class="carousel-track" data-carousel-track tabindex="0" role="group" aria-label="Fotos und Videos">
+      {% for media in medias %}
+      <div data-slide {% if is_moderator %}data-download="{% url 'download_single_media' media.id %}"{% endif %}>
+        {% if media.media_type == 'photo' %}
+        <button type="button" class="size-full cursor-zoom-in" data-lightbox="{{ media.media_file.url }}" aria-label="Foto {{ forloop.counter }} vergrößern">
+          <img src="{% thumbnail media 'detail' %}" alt="{{ post.description|truncatechars:80 }}" {% if not forloop.first %}loading="lazy"{% endif %} decoding="async" class="size-full object-contain">
+        </button>
+        {% else %}
+        <video src="{{ media.media_file.url }}#t=0.1" controls playsinline preload="metadata" class="size-full object-contain"></video>
+        {% endif %}
+      </div>
+      {% empty %}
+      <div class="text-white">{% icon "image-off" "size-8" %}<span class="ml-3">Dieser Beitrag enthält keine Medien.</span></div>
+      {% endfor %}
+    </div>
+    {% if medias|length > 1 %}
+    <button type="button" data-carousel-prev aria-label="Vorheriges Medium" class="btn btn-circle absolute top-1/2 left-3 -translate-y-1/2 border-0 bg-black/55 text-white hover:bg-black/80">{% icon "chevron-left" %}</button>
+    <button type="button" data-carousel-next aria-label="Nächstes Medium" class="btn btn-circle absolute top-1/2 right-3 -translate-y-1/2 border-0 bg-black/55 text-white hover:bg-black/80">{% icon "chevron-right" %}</button>
+    <span class="absolute top-3 left-3 rounded-full bg-black/60 px-3 py-1 text-sm font-semibold text-white tabular-nums"><span data-carousel-index>1</span> / {{ medias|length }}</span>
+    {% endif %}
+  </div>
+
+  <div class="flex flex-col gap-5 p-5 md:p-7">
+    <div class="flex flex-wrap items-center gap-2 pr-10">
+      {% include 'photonest/elements/class_badge.html' with school_class=post.school_class %}
+      {% if post.is_used %}<span class="badge badge-sm badge-neutral">Verwendet{% if post.used_at %} am {{ post.used_at|date:"j. M Y" }}{% endif %}</span>{% endif %}
+      {% if post.is_reported %}<span class="badge badge-sm badge-warning">Gemeldet</span>{% endif %}
+    </div>
+
+    <p class="text-lg leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">{{ post.description }}</p>
+
+    <div class="flex items-center gap-3">
+      <span class="flex size-11 shrink-0 items-center justify-center rounded-full bg-base-200 font-bold" aria-hidden="true">{{ post.user|initials }}</span>
+      <p class="min-w-0 flex-1 leading-snug">
+        <span class="block truncate font-semibold">{{ post.user|display_name }}</span>
+        <time class="muted block text-sm" datetime="{{ post.uploaded_at|date:'c' }}">{{ post.uploaded_at|date:"j. F Y, H:i" }} Uhr</time>
+      </p>
+      <div class="flex shrink-0">
+        {% include 'photonest/elements/favor_button.html' %}
+        {% include 'photonest/elements/like_button.html' %}
+      </div>
+    </div>
+
+    {% if post.is_reported and is_moderator %}
+    <div class="rounded-box bg-warning p-4 text-warning-content">
+      <p class="font-bold">Gemeldet{% if post.reported_at %} am {{ post.reported_at|date:"j. F Y" }}{% endif %}</p>
+      <p class="mt-1 text-sm [overflow-wrap:anywhere]">{{ post.reported_for }}</p>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button type="button" class="btn btn-neutral btn-sm" data-confirm="{% url 'release_post' post.id %}" data-confirm-title="Beitrag wieder freigeben?" data-confirm-text="Der Beitrag ist danach wieder für alle sichtbar." data-confirm-button="Freigeben">{% icon "circle-check" "size-4" %} Freigeben</button>
+        <button type="button" class="btn btn-sm border-current bg-transparent text-current" data-confirm="{% url 'delete_post' post.id %}" data-confirm-title="Beitrag löschen?" data-confirm-text="Alle Fotos und Videos dieses Beitrags werden endgültig gelöscht." data-confirm-button="Löschen" data-confirm-danger>{% icon "trash-2" "size-4" %} Löschen</button>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="mt-auto flex flex-col gap-2 border-t border-base-300 pt-5">
+      {% if is_moderator %}
+      <a href="{% url 'download_all_post_media' post.id %}" class="btn btn-primary">{% icon "download" %} {% if medias|length > 1 %}Alle {{ medias|length }} Medien herunterladen{% else %}Herunterladen{% endif %}</a>
+      {% if medias|length > 1 %}
+      <a href="{% url 'download_single_media' medias.0.id %}" data-carousel-download class="btn">{% icon "download" %} Nur dieses Medium</a>
+      {% endif %}
+      {% endif %}
+      <div class="-mx-2 flex flex-wrap">
+        {% if may_manage %}
+        <a href="{% url 'edit_post' post.id %}" class="btn btn-ghost btn-sm min-h-11">{% icon "pencil" "size-4" %} Bearbeiten</a>
+        {% endif %}
+        {% if is_moderator %}
+        <button type="button" class="btn btn-ghost btn-sm min-h-11" data-confirm="{% url 'duplicate_post' post.id %}" data-confirm-title="Beitrag duplizieren?" data-confirm-text="Es entsteht eine eigenständige Kopie mit denselben Medien, ohne Likes." data-confirm-button="Duplizieren">{% icon "copy" "size-4" %} Duplizieren</button>
+        <a href="{% url 'post_versions' post.id %}" class="btn btn-ghost btn-sm min-h-11">{% icon "history" "size-4" %} Verlauf</a>
+        {% endif %}
+        {% if in_dialog %}
+        <a href="{% url 'view_post' post.id %}" class="btn btn-ghost btn-sm min-h-11">{% icon "maximize-2" "size-4" %} Eigene Seite</a>
+        {% endif %}
+        {% if not post.is_reported %}
+        <button type="button" class="btn btn-ghost btn-sm min-h-11" data-report="{% url 'report_post' post.id %}">{% icon "flag" "size-4" %} Melden</button>
+        {% endif %}
+        {% if may_manage and not post.is_reported or may_manage and not is_moderator %}
+        <button type="button" class="btn btn-ghost btn-sm min-h-11 text-error" data-confirm="{% url 'delete_post' post.id %}" data-confirm-title="Beitrag löschen?" data-confirm-text="Alle Fotos und Videos dieses Beitrags werden endgültig gelöscht." data-confirm-button="Löschen" data-confirm-danger>{% icon "trash-2" "size-4" %} Löschen</button>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endwith %}

@@ -1,138 +1,75 @@
 {% extends 'photonest/base/base.html' %}
-
-{% block title %}Dashboard | Photonest{% endblock %}
+{% load static photonest_tags %}
+{% block title %}Dashboard | PhotoNest{% endblock %}
 
 {% block content %}
-{% load static %}
-{% load widget_tweaks %}
-{% load general_tags %}
-{% load medal_tags %}
-{% load avatar_tags %}
+<div class="mx-auto max-w-4xl">
+  <h1 class="text-3xl font-black md:text-5xl">Dashboard</h1>
+  <p class="muted mt-2">
+    {% if tab == 'classes' %}Die aktivsten Klassen im Schuljahr {{ school_year.0|date:"Y" }}/{{ school_year.1|date:"y" }}.
+    {% else %}Alle, die schon etwas hochgeladen haben, mit ihren besten Medaillen.{% endif %}
+  </p>
 
-<main class="w-full h-full flex flex-col items-center">
-    <h1 class="text-4xl font-bold m-6">DASHBOARD</h1>
+  <nav aria-label="Rangliste" class="mt-6 mb-4 inline-flex gap-1 rounded-full bg-base-200 p-1">
+    <a href="?tab=users" {% if tab == 'users' %}aria-current="page"{% endif %} class="inline-flex min-h-11 items-center gap-2 rounded-full px-5 font-semibold aria-[current]:bg-neutral aria-[current]:text-neutral-content">{% icon "user" "size-4" %} Personen</a>
+    <a href="?tab=classes" {% if tab == 'classes' %}aria-current="page"{% endif %} class="inline-flex min-h-11 items-center gap-2 rounded-full px-5 font-semibold aria-[current]:bg-neutral aria-[current]:text-neutral-content">{% icon "users" "size-4" %} Klassen</a>
+  </nav>
 
-    <div class="flex justify-between xl:items-start flex-col xl:flex-row">
-        <div class="m-4 xl:mx-8 flex flex-col items-center max-h-[40rem] max-w-screen">
-            <h1 class="text-2xl font-bold m-6">Benutzer</h1>
-            <div class="overflow-auto max-w-full">
-                <table class="table table-xs table-pin-rows md:table-md">
-                    <thead>
-                        <tr>
-                        <th>Platz</th>
-                        <th>
-                            <a href="?sort_user={% if current_sort_user == 'username' %}-{% endif %}username" class="flex items-center gap-1">
-                            Name
-                            {% if current_sort_user == 'username' %}<i class="fa-solid fa-arrow-up"></i>{% endif %}
-                            {% if current_sort_user == '-username' %}<i class="fa-solid fa-arrow-down"></i>{% endif %}
-                            </a>
-                        </th>
-                        <th>
-                            <a href="?sort_user={% if current_sort_user == 'likes_received' %}-{% endif %}likes_received" class="flex items-center gap-1">
-                            Likes
-                            {% if current_sort_user == 'likes_received' %}<i class="fa-solid fa-arrow-up"></i>{% endif %}
-                            {% if current_sort_user == '-likes_received' %}<i class="fa-solid fa-arrow-down"></i>{% endif %}
-                            </a>
-                        </th>
-                        <th>
-                            <a href="?sort_user={% if current_sort_user == 'uploads_count' %}-{% endif %}uploads_count" class="flex items-center gap-1">
-                            Uploads
-                            {% if current_sort_user == 'uploads_count' %}<i class="fa-solid fa-arrow-up"></i>{% endif %}
-                            {% if current_sort_user == '-uploads_count' %}<i class="fa-solid fa-arrow-down"></i>{% endif %}
-                            </a>
-                        </th>
-                        <th>
-                            <a href="?sort_user={% if current_sort_user == 'uses_count' %}-{% endif %}uses_count" class="flex items-center gap-1">
-                            Uses
-                            {% if current_sort_user == 'uses_count' %}<i class="fa-solid fa-arrow-up"></i>{% endif %}
-                            {% if current_sort_user == '-uses_count' %}<i class="fa-solid fa-arrow-down"></i>{% endif %}
-                            </a>
-                        </th>
-                        </tr>
-                    </thead>
-                <tbody>
-                    {% for user in users %}
-                    <tr>
-                        <th>{{ forloop.counter }}</th>
-                        <td>
-                            <div class="flex items-center gap-3">
-                            <div class="avatar avatar-placeholder max-md:hidden">
-                                <div class="bg-primary/10 text-primary-content w-12 rounded-full">
-                                    <span class="text-xl font-bold">{{ user.username|user_initials }}</span>
-                                </div>
-                            </div>
-                            <div>
-                                <div class="font-bold md:min-w-48">{{ user }}</div>
-                                <div class="">{{ user|get_medal_icons }}</div>
-                            </div>
-                            </div>
-                        </td>
-                        <td><span class="badge badge-ghost badge-sm">{{ user.likes_received }}<i class="fa-solid fa-heart"></i></span></td>
-                        <td><span class="badge badge-ghost badge-sm">{{ user.uploads_count }}<i class="fa-solid fa-upload"></i></span></td>
-                        <td><span class="badge badge-ghost badge-sm">{{ user.uses_count }}<i class="fa-solid fa-bullseye-arrow"></i></span></td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-                </table>
+  {% if rows %}
+  <div class="overflow-x-auto">
+    <table class="table max-md:[&_td]:px-1.5 max-md:[&_th]:px-1.5">
+      <thead>
+        <tr class="muted">
+          {% if is_ranking %}<th scope="col" class="w-10"><span class="max-md:sr-only">Platz</span></th>{% endif %}
+          {% if tab == 'users' %}
+            {% include 'photonest/elements/sort_header.html' with param='sort_user' field='username' label='Name' first=True %}
+            {% include 'photonest/elements/sort_header.html' with param='sort_user' field='likes_received' label='Likes' %}
+            {% include 'photonest/elements/sort_header.html' with param='sort_user' field='uploads_count' label='Uploads' %}
+            {% include 'photonest/elements/sort_header.html' with param='sort_user' field='uses_count' label='Genutzt' %}
+          {% else %}
+            {% include 'photonest/elements/sort_header.html' with param='sort_class' field='class_name' label='Klasse' first=True %}
+            {% include 'photonest/elements/sort_header.html' with param='sort_class' field='total_likes' label='Likes' %}
+            {% include 'photonest/elements/sort_header.html' with param='sort_class' field='total_uploads' label='Uploads' %}
+            {% include 'photonest/elements/sort_header.html' with param='sort_class' field='total_uses' label='Genutzt' %}
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody class="tabular-nums">
+        {% for row in rows %}
+        <tr class="{% if tab == 'users' and row.pk == user.pk %}bg-primary/20{% endif %}">
+          {% if is_ranking %}
+          <td class="text-center">
+            {% if forloop.counter <= 3 %}<span class="inline-flex size-8 items-center justify-center rounded-full font-black text-black {% if forloop.counter == 1 %}bg-[#f2c230]{% elif forloop.counter == 2 %}bg-[#c4c8cc]{% else %}bg-[#d99a5b]{% endif %}">{{ forloop.counter }}</span>
+            {% else %}<span class="muted font-semibold">{{ forloop.counter }}</span>{% endif %}
+          </td>
+          {% endif %}
+          {% if tab == 'users' %}
+          <td>
+            <div class="flex items-center gap-3">
+              <span class="hidden size-10 shrink-0 items-center justify-center rounded-full bg-base-200 text-sm font-bold md:flex" aria-hidden="true">{{ row|initials }}</span>
+              <span class="min-w-0 font-semibold [overflow-wrap:anywhere]">{{ row|display_name }}{% if row.pk == user.pk %} <span class="muted font-normal">(du)</span>{% endif %}
+                {% medals row as earned %}{% if earned %}
+                <span class="mt-1 flex gap-1">{% for medal in earned %}<img src="{% static medal.image %}" alt="{{ medal.title }}" title="{{ medal.title }}" width="24" height="28" class="h-7 w-6">{% endfor %}</span>
+                {% endif %}
+              </span>
             </div>
-        </div>
-    
-        <div class="m-4 xl:mx-8 flex flex-col items-center max-h-[40rem] max-w-screen">
-            <h1 class="text-2xl font-bold m-6">Klassen</h1>
-            <div class="overflow-auto max-w-full">
-                <table class="table table-sm table-pin-rows md:table-md">
-                    <thead>
-                        <tr>
-                            <th>Platz</th>
-                            <th>
-                                <a href="?sort_class={% if current_sort_class == 'class_name' %}-{% endif %}class_name" class="flex items-center gap-1">
-                                    Klasse
-                                    {% if current_sort_class == 'class_name' %}<i class="fa-solid fa-arrow-up"></i>{% endif %}
-                                    {% if current_sort_class == '-class_name' %}<i class="fa-solid fa-arrow-down"></i>{% endif %}
-                                </a>
-                            </th>
-                            <th>
-                                <a href="?sort_class={% if current_sort_class == 'total_likes' %}-{% endif %}total_likes" class="flex items-center gap-1">
-                                    Likes
-                                    {% if current_sort_class == 'total_likes' %}<i class="fa-solid fa-arrow-up"></i>{% endif %}
-                                    {% if current_sort_class == '-total_likes' %}<i class="fa-solid fa-arrow-down"></i>{% endif %}
-                                </a>
-                            </th>
-                            <th>
-                                <a href="?sort_class={% if current_sort_class == 'total_uploads' %}-{% endif %}total_uploads" class="flex items-center gap-1">
-                                    Uploads
-                                    {% if current_sort_class == 'total_uploads' %}<i class="fa-solid fa-arrow-up"></i>{% endif %}
-                                    {% if current_sort_class == '-total_uploads' %}<i class="fa-solid fa-arrow-down"></i>{% endif %}
-                                </a>
-                            </th>
-                            <th>
-                                <a href="?sort_class={% if current_sort_class == 'total_uses' %}-{% endif %}total_uses" class="flex items-center gap-1">
-                                    Uses
-                                    {% if current_sort_class == 'total_uses' %}<i class="fa-solid fa-arrow-up"></i>{% endif %}
-                                    {% if current_sort_class == '-total_uses' %}<i class="fa-solid fa-arrow-down"></i>{% endif %}
-                                </a>
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for class in classes %}
-                        <tr>
-                            <th>{{ forloop.counter }}</th>
-                            <td>
-                                <div class="flex items-center gap-3">
-                                    <div class="w-8 h-8 rounded-full mask mask-round m-2 max-md:hidden" style="background-color: {{ class.color }}"></div>
-                                    <span class="font-bold md:min-w-48">{{ class.class_name }}</span>
-                                </div>
-                            </td>
-                            <td><span class="badge badge-ghost badge-sm">{{ class.total_likes }}<i class="fa-solid fa-heart"></i></span></td>
-                            <td><span class="badge badge-ghost badge-sm">{{ class.total_uploads  }}<i class="fa-solid fa-upload"></i></span></td>
-                            <td><span class="badge badge-ghost badge-sm">{{ class.total_uses  }}<i class="fa-solid fa-bullseye-arrow"></i></span></td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-</main>
+          </td>
+          <td class="text-right">{{ row.likes_received }}</td>
+          <td class="text-right">{{ row.uploads_count }}</td>
+          <td class="text-right">{{ row.uses_count }}</td>
+          {% else %}
+          <td><a href="{% url 'gallery' %}?school_class={{ row.pk }}" class="inline-flex min-h-10 items-center" title="Beiträge der {{ row.class_name }} ansehen">{% include 'photonest/elements/class_badge.html' with school_class=row %}</a></td>
+          <td class="text-right">{{ row.total_likes }}</td>
+          <td class="text-right">{{ row.total_uploads }}</td>
+          <td class="text-right">{{ row.total_uses }}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {% include 'photonest/elements/empty.html' with symbol="chart-column" title="Noch keine Rangliste" text="Sobald die ersten Beiträge online sind, erscheint hier, wer am aktivsten ist." %}
+  {% endif %}
+</div>
 {% endblock %}

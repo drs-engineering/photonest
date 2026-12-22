@@ -1,53 +1,35 @@
 {% extends 'photonest/base/base.html' %}
-
-{% block title %}Home | Photonest{% endblock %}
+{% load photonest_tags %}
+{% block title %}PhotoNest{% endblock %}
 
 {% block content %}
-{% load static %}
-{% load widget_tweaks %}
-<main class="w-full h-full flex flex-col items-center">
-    <h1 class="text-4xl font-bold m-6">HOME</h1>
-    <button class="btn btn-primary rounded-full fixed bottom-18 right-2 md:right-1/12 z-10" onclick="createPost_modal.showModal()">
-        <i class="fa-regular fa-plus"></i>
-        <span class="max-md:hidden ml-2">Post hochladen</span>
-    </button>
+<section class="flex flex-col items-start gap-5 rounded-box bg-primary px-6 py-8 text-primary-content md:flex-row md:items-center md:justify-between md:px-10 md:py-12">
+  <div>
+    <h1 class="text-3xl font-black md:text-5xl">Hallo {{ user.first_name|default:user.username }}!</h1>
+    <p class="mt-2 max-w-xl text-lg">Was war heute los? Teile deine besten Fotos und Videos aus dem Schulalltag.</p>
+  </div>
+  <button type="button" data-upload-open class="btn btn-neutral btn-lg shrink-0">{% icon "image-plus" %} Beitrag erstellen</button>
+</section>
 
-    <h1 class="text-2xl font-bold m-6">Neueste Posts</h1>
-    <div class="w-full md:px-16 h-full flex flex-col md:flex-row items-center justify-center flex-wrap p-4">
-        {% with pageprefix='homenew' %}
-        {% for post in newest_posts %}
-            {% include 'photonest/elements/view_post.html' %}
-        {% endfor %}
-        {% endwith %}
-    </div>
+<section class="mt-10 md:mt-14">
+  <div class="mb-4 flex items-center justify-between gap-4">
+    <h2 class="text-2xl font-extrabold md:text-3xl">Neueste Beiträge</h2>
+    <a href="{% url 'gallery' %}" class="btn btn-ghost">Alle ansehen {% icon "chevron-right" "size-4" %}</a>
+  </div>
+  {% if newest_posts %}
+  <div class="post-grid">{% include 'photonest/elements/post_cards.html' with posts=newest_posts eager=True %}</div>
+  {% else %}
+  {% include 'photonest/elements/empty.html' with title="Noch keine Beiträge" text="Lade das erste Foto hoch und mach den Anfang." %}
+  {% endif %}
+</section>
 
-    <h1 class="text-2xl font-bold m-6">Beste Posts</h1>
-    <div class="w-full md:px-16 h-full flex flex-col md:flex-row items-center justify-center flex-wrap p-4">
-        {% with pageprefix='hometop' %}
-        {% for post in top_posts %}
-            {% include 'photonest/elements/view_post.html' %}
-        {% endfor %}
-        {% endwith%}
-    </div>
-</main>
-<dialog id="createPost_modal" class="modal">
-    <div class="modal-box">
-      <form method="dialog">
-        <button class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2"><i class="fa-regular fa-xmark text-lg"></i></button>
-      </form>
-      <h3 class="text-lg font-bold">Beitrag hochladen</h3>
-      {% include 'photonest/elements/create_post.html' %}
-    </div>
-  </dialog>
-<script src="{% static 'photonest/js/post_like.js' %}?v={{ timestamp }}"></script>
-<script src="{% static 'photonest/js/post_favor.js' %}?v={{ timestamp }}"></script>
-<script src="{% static 'photonest/js/post_mediaPlayer.js' %}?v={{ timestamp }}"></script>
-<script>
-  document.addEventListener('DOMContentLoaded', function() {
-      const select = document.getElementById('id_ordering');
-      if (select && !select.value) {
-          select.value = '-uploaded_at';
-      }
-  });
-</script>
+{% if top_posts %}
+<section class="mt-12 md:mt-16">
+  <div class="mb-4 flex items-center justify-between gap-4">
+    <h2 class="text-2xl font-extrabold md:text-3xl">Beliebteste Beiträge</h2>
+    <a href="{% url 'gallery' %}?ordering=-_like_count" class="btn btn-ghost">Alle ansehen {% icon "chevron-right" "size-4" %}</a>
+  </div>
+  <div class="post-grid">{% include 'photonest/elements/post_cards.html' with posts=top_posts %}</div>
+</section>
+{% endif %}
 {% endblock %}
