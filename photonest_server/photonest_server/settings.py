@@ -165,6 +165,8 @@ USE_TZ = True
 # Media / Upload
 MEDIA_ROOT = BASE_DIR / 'media'
 MEDIA_URL = "/media/"
+# Interner Pfad in nginx.conf, über den Nginx die von Django freigegebenen Dateien ausliefert
+MEDIA_ACCEL_URL = "/protected-media/"
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.1/howto/static-files/

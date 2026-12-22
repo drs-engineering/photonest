@@ -1,11 +1,12 @@
 """Verkleinerte WebP-Versionen der hochgeladenen Fotos.
 
-Templates verlinken nur: Existiert das Thumbnail, liefert Nginx die Datei direkt
-aus. Fehlt es, zeigt die URL auf die View `media_thumbnail`, die es einmalig
+Templates verlinken nur: Existiert das Thumbnail, zeigt die URL direkt auf die
+Datei. Fehlt es, zeigt die URL auf die View `media_thumbnail`, die es einmalig
 erzeugt. So muss kein Seitenaufruf auf die Bildberechnung warten.
 """
 import logging
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -25,6 +26,12 @@ VERSION = 'v2'
 def _relative_path(name, size):
     # Die Endung bleibt im Namen, damit sich a.jpg und a.png nicht überschreiben
     return Path('compressed') / VERSION / f'{name}.{SIZES[size]}.webp'
+
+
+def original_name(name):
+    """Name des Originals zu einem Vorschaubild; andere Namen bleiben unverändert."""
+    match = re.fullmatch(rf'compressed/{VERSION}/(.+)\.(?:{"|".join(map(str, SIZES.values()))})\.webp', name)
+    return match[1] if match else name
 
 
 def thumbnail_url(media, size):

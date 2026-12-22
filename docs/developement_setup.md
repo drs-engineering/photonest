@@ -58,6 +58,7 @@ Alle Pfade ab `photonest_server/`:
 | Icons | `photonest/static/photonest/icons.svg`, im Template `{% icon "heart" "size-5" %}` |
 | Medaillen | `photonest/static/photonest/images/medals/` |
 | Vorschaubilder | `photonest/thumbnails.py` |
+| Wer welche Datei sehen darf | `photonest/permissions.py`, ausgeliefert über `/protected-media/` in `nginx.conf` |
 | Ranglisten und Medaillen-Fortschritt | `photonest/stats.py` |
 
 Neue Icons gibt es auf [lucide.dev](https://lucide.dev). Den Inhalt des SVG als neues `<symbol>` in

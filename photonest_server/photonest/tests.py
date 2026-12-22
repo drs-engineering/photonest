@@ -234,6 +234,69 @@ class PermissionTests(PhotonestTestCase):
         self.assertContains(self.client.get('/gallery?only_reported=on'), 'Geheim')
 
 
+class MediaAccessTests(PhotonestTestCase):
+    def urls(self, post):
+        """Adressen von Original und Vorschaubild."""
+        media = post.media_files.first()
+        self.client.force_login(self.moderator)
+        thumbnail = self.client.get(reverse('media_thumbnail', args=[media.pk, 'card'])).url
+        self.assertIn('/compressed/', thumbnail)
+        return media.media_file.url, thumbnail
+
+    def test_files_need_login(self):
+        urls = self.urls(self.make_post())
+        self.client.logout()
+        for url in urls:
+            response = self.client.get(url)
+            self.assertRedirects(response, f'/accounts/login/?next={url}')
+            self.assertNotIn('X-Accel-Redirect', response)
+
+    def test_nginx_delivers_files_and_only_the_own_browser_caches_them(self):
+        for url in self.urls(self.make_post()):
+            response = self.client.get(url)
+            self.assertEqual(
+                response['X-Accel-Redirect'], url.replace('/media/', '/protected-media/', 1)
+            )
+            self.assertNotIn('Content-Type', response)
+            self.assertIn('private', response['Cache-Control'])
+            self.assertNotIn('public', response['Cache-Control'])
+
+    def test_special_characters_in_names_stay_encoded(self):
+        post = self.make_post(media=0)
+        post.media_files.add(Media.objects.create(media_type='photo', media_file='photonest/Ausflug Süd 100%.jpg'))
+        response = self.client.get(post.media_files.first().media_file.url)
+        self.assertEqual(
+            response['X-Accel-Redirect'], '/protected-media/photonest/Ausflug%20S%C3%BCd%20100%25.jpg'
+        )
+
+    def test_files_of_reported_posts_are_hidden_from_other_students(self):
+        post = self.make_post(user=self.other, is_reported=True)
+        media = post.media_files.first()
+        urls = [*self.urls(post), reverse('media_thumbnail', args=[media.pk, 'card'])]
+        for user, allowed in ((self.student, False), (self.other, True), (self.moderator, True)):
+            self.client.force_login(user)
+            for url in urls:
+                with self.subTest(user=user.username, url=url):
+                    self.assertEqual(self.client.get(url).status_code != 404, allowed)
+
+    def test_file_shared_with_a_visible_copy_stays_available(self):
+        post = self.make_post(user=self.other)
+        post.duplicate()
+        post.report(self.moderator, 'Grund')
+        self.assertEqual(self.client.get(post.media_files.first().media_file.url).status_code, 200)
+
+    def test_unknown_files_and_traversal_are_not_found(self):
+        self.client.force_login(self.moderator)
+        for name in ('fehlt.jpg', '../db.sqlite3', '..%2Fmanage.py', 'compressed/v2/fehlt.jpg.640.webp'):
+            self.assertEqual(self.client.get(f'/media/{name}').status_code, 404)
+
+    @override_settings(DEBUG=True)
+    def test_dev_server_delivers_files_itself(self):
+        response = self.client.get(self.make_post().media_files.first().media_file.url)
+        self.assertEqual(response['Content-Type'], 'image/jpeg')
+        self.assertTrue(b''.join(response.streaming_content))
+
+
 class PostActionTests(PhotonestTestCase):
     def test_like_toggles_but_not_on_own_post(self):
         url = reverse('like_post', args=[self.make_post(user=self.other).pk])
@@ -361,6 +424,7 @@ class StatsTests(PhotonestTestCase):
 class ThumbnailTests(PhotonestTestCase):
     def thumbnail(self, file, size='card'):
         media = Media.objects.create(media_file=file, media_type='photo')
+        self.make_post(media=0).media_files.add(media)
         response = self.client.get(reverse('media_thumbnail', args=[media.pk, size]))
         self.assertEqual(response.status_code, 302)
         return media, response.url

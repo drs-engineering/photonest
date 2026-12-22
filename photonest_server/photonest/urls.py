@@ -24,5 +24,6 @@ urlpatterns = [
     path('medias/<int:media_id>/download/', views.download_single_media, name='download_single_media'),
     path('medias/<int:media_id>/delete/', views.delete_media, name='delete_media'),
     path('medias/<int:media_id>/thumbnail/<slug:size>/', views.media_thumbnail, name='media_thumbnail'),
+    path('media/<path:name>', views.media_file, name='media_file'),
     path('healthz', views.healthz, name='healthz'),
 ]

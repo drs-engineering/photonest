@@ -177,9 +177,12 @@
     const dialog = $('#lightbox');
     const image = $('img', dialog);
     image.src = $('img', trigger).currentSrc; // sofort die Vorschau, dann das Original
+    const url = trigger.dataset.lightbox;
+    image.dataset.original = url;
     const original = new Image();
-    original.onload = () => { if (dialog.open) image.src = original.src; };
-    original.src = trigger.dataset.lightbox;
+    // Inzwischen kann schon ein anderes Foto offen sein
+    original.onload = () => { if (image.dataset.original === url) image.src = url; };
+    original.src = url;
     show(dialog);
   }
 

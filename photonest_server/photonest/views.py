@@ -2,6 +2,7 @@ import os
 import tempfile
 import zipfile
 from datetime import UTC
+from urllib.parse import quote
 
 from auditlog.models import LogEntry
 from django.conf import settings as django_settings
@@ -17,16 +18,18 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.cache import patch_cache_control
 from django.utils.dateparse import parse_datetime
 from django.utils.formats import date_format
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_safe
+from django.views.static import serve
 
 from . import stats, thumbnails
 from .filters import PostFilter
 from .forms import ACCEPT, PostForm, ReportForm
 from .models import Media, Post, SchoolClass
-from .permissions import can_manage, is_moderator
+from .permissions import can_manage, can_view_file, is_moderator
 
 moderator_required = permission_required('photonest.favor_post', raise_exception=True)
 
@@ -352,11 +355,30 @@ def post_versions(request, post_id):
 # ----------------------------------------------------------------------------
 
 @login_required
+@require_safe
+def media_file(request, name):
+    """Gibt eine Datei frei. Die Übertragung selbst übernimmt Nginx (X-Accel-Redirect)."""
+    if not can_view_file(request.user, thumbnails.original_name(name)):
+        raise Http404
+    if django_settings.DEBUG:
+        response = serve(request, name, document_root=django_settings.MEDIA_ROOT)
+    else:
+        response = HttpResponse()
+        del response['Content-Type']  # Nginx bestimmt ihn anhand der Dateiendung
+        response['X-Accel-Redirect'] = django_settings.MEDIA_ACCEL_URL + quote(name)
+    # Nur der eigene Browser darf die Datei behalten, kein gemeinsamer Cache
+    patch_cache_control(response, private=True, max_age=365 * 24 * 60 * 60, immutable=True)
+    return response
+
+
+@login_required
 @require_GET
 def media_thumbnail(request, media_id, size):
     if size not in thumbnails.SIZES:
         raise Http404
     media = get_object_or_404(Media, pk=media_id, media_type='photo')
+    if not can_view_file(request.user, media.media_file.name):
+        raise Http404
     return redirect(thumbnails.create_thumbnail(media, size))
 
 
