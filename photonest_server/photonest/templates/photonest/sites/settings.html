@@ -17,6 +17,12 @@
     <p class="muted mt-3 text-sm">„System“ übernimmt die Einstellung deines Geräts. Die Auswahl gilt für diesen Browser.</p>
   </fieldset>
 
+  <section class="mt-10 max-md:hidden">
+    <h2 class="text-xl font-bold">Tastatur</h2>
+    <p class="muted mt-1 mb-3">Mit den Pfeiltasten blätterst du durch Bilder und Beiträge. Alle Tastenkürzel zeigt dir auch die Taste <kbd class="kbd kbd-sm">?</kbd>.</p>
+    <button type="button" data-shortcuts-open class="btn">{% icon "circle-question-mark" "size-4" %} Tastenkürzel anzeigen</button>
+  </section>
+
   <footer class="muted mt-20 flex flex-col items-center gap-4 border-t border-base-300 pt-8 text-center text-sm">
     <img src="{% static 'photonest/images/drs_logo_light.webp' %}" alt="DRS Engineering" class="logo-light w-40">
     <img src="{% static 'photonest/images/drs_logo_dark.webp' %}" alt="DRS Engineering" class="logo-dark w-40">

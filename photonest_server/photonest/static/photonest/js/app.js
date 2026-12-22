@@ -12,7 +12,7 @@
 
   // ---------------------------------------------------------------- Netzwerk
 
-  async function request(url, options = {}) {
+  async function request(url, { background = false, ...options } = {}) {
     const response = await fetch(url, {
       ...options,
       headers: {
@@ -22,7 +22,9 @@
       },
     });
     if (response.redirected && new URL(response.url).pathname.startsWith('/accounts/login')) {
-      location.reload(); // Sitzung abgelaufen: Neuladen führt zur Anmeldung und zurück
+      // Sitzung abgelaufen: Neuladen führt zur Anmeldung und zurück. Nicht aus dem
+      // Hintergrund, sonst wäre ein angefangener Beitrag plötzlich weg.
+      if (!background) location.reload();
       throw new Error('Sitzung abgelaufen');
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -54,20 +56,27 @@
 
   // ---------------------------------------------------------- Like / Favorit
 
-  async function toggle(button) {
-    if (button.dataset.busy) return;
-    const twins = $$(`[data-toggle-key="${button.dataset.toggleKey}"]`);
-    const wasActive = button.getAttribute('aria-pressed') === 'true';
-    const oldCount = $('[data-toggle-count]', button)?.textContent;
+  const toggledAt = new Map(); // wann zuletzt selbst geklickt wurde, siehe initLiveUpdates()
 
-    const render = (active, count) => twins.forEach((twin) => {
-      twin.setAttribute('aria-pressed', active);
-      const label = $('[data-toggle-count]', twin);
+  function renderToggle(key, active, count) {
+    $$(`[data-toggle-key="${key}"]`).forEach((button) => {
+      button.setAttribute('aria-pressed', active);
+      const label = $('[data-toggle-count]', button);
       if (label && count !== undefined) label.textContent = count;
     });
+  }
+
+  async function toggle(button) {
+    if (button.dataset.busy) return;
+    const key = button.dataset.toggleKey;
+    const twins = $$(`[data-toggle-key="${key}"]`);
+    const wasActive = button.getAttribute('aria-pressed') === 'true';
+    const oldCount = $('[data-toggle-count]', button)?.textContent;
+    const render = (active, count) => renderToggle(key, active, count);
 
     // Sofort anzeigen, bei einem Fehler zurücknehmen
     twins.forEach((twin) => { twin.dataset.busy = '1'; });
+    toggledAt.set(key, Infinity);
     render(!wasActive, oldCount === undefined ? undefined : Number(oldCount) + (wasActive ? -1 : 1));
     try {
       const data = await (await request(button.dataset.toggleUrl, { method: 'POST' })).json();
@@ -77,6 +86,7 @@
       showError('Das hat nicht geklappt. Bitte versuche es noch einmal.');
     } finally {
       twins.forEach((twin) => { delete twin.dataset.busy; });
+      toggledAt.set(key, performance.now());
     }
   }
 
@@ -104,6 +114,10 @@
     $$('dialog').forEach((dialog) => {
       dialog.addEventListener('close', () => {
         $$('video', dialog).forEach((video) => video.pause());
+        if (dialog.id === 'post-dialog') { // dort weitermachen, wohin geblättert wurde
+          if (openCard) $('[data-post-open]', openCard).focus({ preventScroll: true });
+          openCard = null;
+        }
         const position = openDialogs.indexOf(dialog);
         if (position !== -1) { // nicht über die Zurück-Taste geschlossen: Eintrag entfernen
           openDialogs.splice(position, 1);
@@ -124,18 +138,52 @@
   async function loadInto(dialog, url, onReady) {
     const token = ++loadToken;
     const body = $('[data-dialog-body]', dialog);
-    body.replaceChildren($('#dialog-loading').content.cloneNode(true));
+    const showLoading = () => {
+      if (token === loadToken) body.replaceChildren($('#dialog-loading').content.cloneNode(true));
+    };
+    // Beim Blättern bleibt der alte Beitrag kurz stehen, sonst flackert es
+    const spinner = setTimeout(showLoading, 400);
+    if (!dialog.open) showLoading();
     show(dialog);
     try {
       const html = await (await request(url)).text();
       if (token !== loadToken) return; // inzwischen wurde etwas anderes geöffnet
+      clearTimeout(spinner);
       body.innerHTML = html;
       onReady(body);
     } catch {
       if (token !== loadToken) return;
+      clearTimeout(spinner);
       body.replaceChildren($('#dialog-error').content.cloneNode(true));
       $('[data-dialog-retry]', body).addEventListener('click', () => loadInto(dialog, url, onReady));
     }
+  }
+
+  let openCard = null; // Karte des offenen Beitrags, damit man von dort weiterblättern kann
+
+  function openPost(link, { atLastImage = false } = {}) {
+    const dialog = $('#post-dialog');
+    openCard = link.closest('[data-post]');
+    return loadInto(dialog, link.dataset.postOpen, (body) => {
+      initCarousels(body);
+      if (atLastImage) carousels.get($('[data-carousel]', body))?.goTo(-1, 'instant');
+      body.parentElement.scrollTop = 0;
+      // Sonst läge der Fokus auf „Schließen“ und die Leertaste würde den Beitrag zumachen
+      body.focus({ preventScroll: true });
+    });
+  }
+
+  async function openNeighbour(direction, options) {
+    const find = () => {
+      const card = direction > 0 ? openCard?.nextElementSibling : openCard?.previousElementSibling;
+      return card && $('[data-post-open]', card);
+    };
+    if (!find() && direction > 0) await loadMore?.();
+    const link = find();
+    if (!link) return false;
+    openPost(link, options);
+    openCard.scrollIntoView({ block: 'nearest' }); // im Hintergrund mitgehen
+    return true;
   }
 
   function openUpload() {
@@ -173,10 +221,24 @@
     show(dialog);
   }
 
+  let lightboxTrigger = null;
+
+  function stepLightbox(direction) {
+    const carousel = lightboxTrigger.closest('[data-carousel]');
+    const photos = $$('[data-lightbox]', carousel);
+    if (photos.length < 2) return;
+    const next = photos.at((photos.indexOf(lightboxTrigger) + direction) % photos.length);
+    openLightbox(next);
+    // Darunter mitblättern, damit man beim Schließen beim selben Foto ist
+    carousels.get(carousel).goTo($$('[data-slide]', carousel).indexOf(next.closest('[data-slide]')), 'instant');
+  }
+
   function openLightbox(trigger) {
     const dialog = $('#lightbox');
     const image = $('img', dialog);
-    image.src = $('img', trigger).currentSrc; // sofort die Vorschau, dann das Original
+    lightboxTrigger = trigger;
+    const preview = $('img', trigger);
+    image.src = preview.currentSrc || preview.src; // sofort die Vorschau, dann das Original
     const url = trigger.dataset.lightbox;
     image.dataset.original = url;
     const original = new Image();
@@ -188,6 +250,8 @@
 
   // ---------------------------------------------------------------- Karussell
 
+  const carousels = new WeakMap(); // Element → { count, position, goTo }, nur bei mehreren Medien
+
   function initCarousels(root = document) {
     $$('[data-carousel]', root).forEach((carousel) => {
       const track = $('[data-carousel-track]', carousel);
@@ -195,18 +259,24 @@
       const download = $('[data-carousel-download]', carousel.closest('[data-post-detail]'));
       if (slides.length < 2) return;
 
-      const goTo = (index) => track.scrollTo({
-        left: ((index + slides.length) % slides.length) * track.clientWidth,
-        behavior: 'smooth',
-      });
-      const index = () => Number(carousel.dataset.index ?? 0);
-      $('[data-carousel-prev]', carousel).addEventListener('click', () => goTo(index() - 1));
-      $('[data-carousel-next]', carousel).addEventListener('click', () => goTo(index() + 1));
-      track.addEventListener('keydown', (event) => {
-        if (event.target.tagName === 'VIDEO') return;
-        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-        if (step) { event.preventDefault(); goTo(index() + step); }
-      });
+      // Das Ziel merken: Beim weichen Scrollen hinkt das sichtbare Bild nach und
+      // schnelles Drücken würde sonst Bilder verschlucken.
+      let target = 0;
+      let settled;
+      const goTo = (index, behavior = 'smooth') => {
+        clearTimeout(settled);
+        target = (index + slides.length) % slides.length;
+        track.scrollTo({ left: target * track.clientWidth, behavior });
+      };
+      track.addEventListener('scroll', () => { // auch nach Wischen stimmt das Ziel wieder
+        clearTimeout(settled);
+        settled = setTimeout(() => {
+          target = Math.round(track.scrollLeft / track.clientWidth) || 0;
+        }, 150);
+      }, { passive: true });
+      $('[data-carousel-prev]', carousel).addEventListener('click', () => goTo(target - 1));
+      $('[data-carousel-next]', carousel).addEventListener('click', () => goTo(target + 1));
+      carousels.set(carousel, { count: slides.length, position: () => target, goTo });
 
       const observer = new IntersectionObserver((entries) => {
         const visible = entries.find((entry) => entry.isIntersecting);
@@ -215,7 +285,11 @@
         carousel.dataset.index = current;
         $('[data-carousel-index]', carousel).textContent = current + 1;
         if (download) download.href = visible.target.dataset.download;
-        slides.forEach((slide, i) => { if (i !== current) $('video', slide)?.pause(); });
+        slides.forEach((slide, i) => {
+          if (i === current) return;
+          $('video', slide)?.pause();
+          $('video', slide)?.blur(); // die Leertaste gehört dem sichtbaren Video
+        });
       }, { root: track, threshold: 0.6 });
       slides.forEach((slide) => observer.observe(slide));
     });
@@ -479,6 +553,8 @@
 
   // ----------------------------------------------------------------- Galerie
 
+  let loadMore = null; // lädt die nächste Seite, solange es eine gibt
+
   function initLoadMore() {
     const button = $('[data-load-more]');
     if (!button) return;
@@ -502,6 +578,7 @@
         if (!data.next_page) {
           observer.disconnect();
           button.remove();
+          loadMore = null;
           return;
         }
         button.dataset.loadMore = data.next_page;
@@ -524,11 +601,140 @@
     );
     observer.observe(button);
     button.addEventListener('click', load);
+    loadMore = load;
+  }
+
+  // Hält Galerie und Startseite aktuell: neue Beiträge, Likes und Gelöschtes.
+  const REFRESH_MS = 30_000;
+
+  function initLiveUpdates() {
+    const grid = $('[data-live]');
+    if (!grid) return;
+    const limit = Number(grid.dataset.liveLimit ?? Infinity); // Startseite: nur die neuesten
+    const button = $('[data-live-show]');
+    const idOf = (card) => card.dataset.post;
+    const timeOf = (card) => Date.parse($('time', card).dateTime);
+    const atTop = () => scrollY < 120;
+    let latest = grid.dataset.liveLatest; // fehlt, wenn neue Beiträge nicht oben stehen
+    let pending = []; // neue Karten, die noch nicht eingefügt sind
+    let tooMany = false;
+    let failures = 0;
+    let running = false;
+    let checkedAt = performance.now();
+    let timer;
+
+    const updateButton = () => {
+      if (!button) return;
+      const count = pending.length;
+      $('span', button).textContent = tooMany ? 'Neue Beiträge laden'
+        : count === 1 ? '1 neuer Beitrag' : `${count} neue Beiträge`;
+      button.hidden = !tooMany && !count;
+    };
+
+    const insert = () => {
+      const fresh = pending;
+      pending = [];
+      fresh.forEach((card) => {
+        const next = $$('[data-post]', grid).find((other) => timeOf(other) < timeOf(card));
+        if (next) next.before(card);
+        else if (!loadMore) grid.append(card); // sonst kommt sie beim Weiterscrollen
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          card.animate([{ opacity: 0 }, { opacity: 1 }], 400);
+        }
+      });
+      if (fresh.length) $('[data-live-empty]')?.remove();
+      while (grid.children.length > limit) grid.lastElementChild.remove();
+      updateButton();
+    };
+
+    const apply = (data, asked, startedAt) => {
+      asked.forEach((id) => {
+        const reactions = data.posts[id];
+        if (!reactions) { // gelöscht oder gemeldet
+          pending = pending.filter((card) => idOf(card) !== id);
+          $$(`[data-post="${id}"]`).forEach((card) => { if (card !== openCard) card.remove(); });
+          return;
+        }
+        const [likes, liked, favored] = reactions;
+        [[`like-${id}`, liked, likes], [`favor-${id}`, favored]].forEach(([key, active, count]) => {
+          // Die Antwort kennt einen Klick von eben vielleicht noch nicht
+          if (!(toggledAt.get(key) > startedAt)) renderToggle(key, active, count);
+        });
+      });
+
+      const known = new Set([...$$('[data-post]', grid), ...pending].map(idOf));
+      const fragment = document.createRange().createContextualFragment(data.html);
+      pending.unshift(...$$('[data-post]', fragment).filter((card) => !known.has(idOf(card))));
+      if (latest !== undefined) latest = data.latest;
+      tooMany ||= data.too_many;
+      const total = $('[data-live-total]');
+      if (total) total.textContent = `${data.total} ${data.total === 1 ? 'Beitrag' : 'Beiträge'}`;
+
+      // Wer weiter unten schaut, dem sollen die Bilder nicht unter der Hand verrutschen
+      if (atTop() || !button) insert();
+      else updateButton();
+    };
+
+    const check = async () => {
+      if (running || document.hidden) return;
+      clearTimeout(timer);
+      running = true;
+      const startedAt = performance.now();
+      const isNear = (card) => {
+        const { top, bottom } = card.getBoundingClientRect();
+        return card === openCard || (bottom > -2 * innerHeight && top < 3 * innerHeight);
+      };
+      const cards = [...pending, ...$$('[data-post]').filter(isNear)];
+      const asked = [...new Set(cards.map(idOf))].slice(0, 200);
+      const params = new URLSearchParams(location.search);
+      if (latest !== undefined) params.set('after', latest);
+      params.set('ids', asked.join('.'));
+      try {
+        const response = await request(`${grid.dataset.live}?${params}`, { background: true });
+        apply(await response.json(), asked, startedAt);
+        failures = 0;
+      } catch {
+        failures += 1; // ohne Verbindung immer seltener probieren
+      }
+      running = false;
+      checkedAt = performance.now();
+      timer = setTimeout(check, REFRESH_MS * 2 ** Math.min(failures, 4));
+    };
+
+    button?.addEventListener('click', () => {
+      if (tooMany) {
+        scrollTo(0, 0);
+        location.reload();
+        return;
+      }
+      insert();
+      scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    addEventListener('scroll', () => { if (pending.length && atTop()) insert(); }, { passive: true });
+    // Im Hintergrund ruht alles, beim Zurückkommen wird gleich nachgesehen
+    document.addEventListener('visibilitychange', () => {
+      if (performance.now() - checkedAt > 5000) check();
+    });
+    timer = setTimeout(check, REFRESH_MS);
+  }
+
+  const SEARCH_HASH = '#suche';
+
+  function focusSearch() {
+    const field = $('[data-filter-form] [type=search]');
+    if (!field) return location.assign(`/gallery${SEARCH_HASH}`);
+    scrollTo(0, 0);
+    field.focus();
+    field.select();
   }
 
   function initFilters() {
     const form = $('[data-filter-form]');
     if (!form) return;
+    if (location.hash === SEARCH_HASH) {
+      history.replaceState(history.state, '', currentPath());
+      focusSearch();
+    }
     const toggleButton = $('[data-filter-toggle]', form);
     const panel = $('#filter-panel');
     toggleButton.addEventListener('click', () => {
@@ -549,6 +755,75 @@
       if (params.get('ordering') === '-uploaded_at') params.delete('ordering');
       location.assign(params.size ? `?${params}` : location.pathname);
     });
+  }
+
+  // ------------------------------------------------------------- Tastenkürzel
+
+  // Übersicht für die Benutzer:innen: #shortcuts-dialog in dialogs.html
+  function handleShortcut(event) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (document.fullscreenElement || event.target.closest('input, textarea, select')) return;
+    const top = openDialogs.at(-1);
+    if (top && !['post-dialog', 'lightbox', 'shortcuts-dialog'].includes(top.id)) return;
+
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const arrow = { ArrowLeft: -1, ArrowRight: 1 }[key];
+    if (event.repeat && !arrow) return;
+
+    if (key === '?' && $('#shortcuts-dialog')) {
+      event.preventDefault();
+      if (top?.id === 'shortcuts-dialog') top.close();
+      else show($('#shortcuts-dialog'));
+      return;
+    }
+    if (top?.id === 'shortcuts-dialog') return;
+    if (top?.id === 'lightbox') {
+      if (arrow) stepLightbox(arrow);
+      else if (key === 'f') top.close();
+      else return;
+      event.preventDefault();
+      return;
+    }
+
+    const detail = $('[data-post-detail]', top ?? $('main'));
+    const carousel = detail && $('[data-carousel]', detail);
+    const slide = detail && $$('[data-slide]', carousel)[carousel.dataset.index ?? 0];
+    const video = slide && $('video', slide);
+    // Ohne offenen Beitrag gelten L und S für die Karte, auf der man gerade steht
+    const post = detail ?? event.target.closest('[data-post]');
+    const click = (selector) => post && $(selector, post)?.click();
+
+    const turn = async (direction) => {
+      const images = carousels.get(carousel);
+      const next = (images?.position() ?? 0) + direction;
+      if (images && next >= 0 && next < images.count) return images.goTo(next);
+      // Gedrückt halten blättert nur durch die Bilder, nicht durch die ganze Galerie
+      if (event.repeat) return undefined;
+      if (await openNeighbour(direction, { atLastImage: direction < 0 })) return undefined;
+      return images?.goTo(next);
+    };
+
+    let action;
+    if (arrow) action = detail && (() => turn(arrow));
+    else if (key === ' ') {
+      // Knöpfe, Links und ein angeklicktes Video reagieren selbst auf die Leertaste
+      action = video && !event.target.closest('button, a, summary, video')
+        && (() => (video.paused ? video.play().catch(() => {}) : video.pause()));
+    } else {
+      action = {
+        j: top && (() => openNeighbour(1)),
+        k: top && (() => openNeighbour(-1)),
+        l: () => click('[data-toggle-key^="like-"]'),
+        s: () => click('[data-toggle-key^="favor-"]'),
+        f: slide && (() => (video ? video.requestFullscreen() : $('[data-lightbox]', slide)?.click())),
+        m: video && (() => { video.muted = !video.muted; }),
+        n: !top && $('#upload-dialog') && openUpload,
+        '/': !top && $('#upload-dialog') && focusSearch,
+      }[key];
+    }
+    if (!action) return;
+    event.preventDefault();
+    action();
   }
 
   // ------------------------------------------------------------------- Theme
@@ -580,6 +855,7 @@
     if ((target = hit('[data-toast-close]'))) return target.closest('[data-toast]').remove();
     if ((target = hit('[data-dialog-close]'))) return target.closest('dialog').close();
     if (hit('[data-upload-open]')) return openUpload();
+    if (hit('[data-shortcuts-open]')) return show($('#shortcuts-dialog'));
     if ((target = hit('[data-confirm]'))) return openConfirm(target);
     if ((target = hit('[data-report]'))) return openReport(target);
     if ((target = hit('[data-lightbox]'))) return openLightbox(target);
@@ -587,9 +863,10 @@
       // Strg/Cmd/Mittelklick: wie gewohnt in neuem Tab öffnen
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.button) return;
       event.preventDefault();
-      loadInto($('#post-dialog'), target.dataset.postOpen, initCarousels);
+      openPost(target);
     }
   });
+  document.addEventListener('keydown', handleShortcut);
 
   // Doppelklick auf Löschen, Melden & Co. darf nicht zweimal absenden
   document.addEventListener('submit', ({ target }) => {
@@ -607,6 +884,7 @@
   initCounters();
   initFilters();
   initLoadMore();
+  initLiveUpdates();
   $$('[data-upload-form]').forEach(initUploadForm);
   $$('#toasts [data-toast]').forEach(startToast);
 })();

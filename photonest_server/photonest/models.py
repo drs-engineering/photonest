@@ -61,16 +61,19 @@ class PostQuerySet(models.QuerySet):
         )
         return self.annotate(_like_count=Coalesce(Subquery(likes), 0))
 
+    def with_reactions(self, user):
+        """Zahl der Likes und ob die Person selbst den Post geliked oder gemerkt hat."""
+        return self.with_like_count().annotate(
+            is_liked=Exists(Post.likes.through.objects.filter(post=OuterRef('pk'), user=user)),
+            is_favored=Exists(Post.favorites.through.objects.filter(post=OuterRef('pk'), user=user)),
+        )
+
     def for_display(self, user):
         """Lädt alles, was eine Post-Karte braucht, mit einer festen Zahl an Abfragen."""
         return (
-            self.with_like_count()
+            self.with_reactions(user)
             .select_related('user', 'school_class')
             .prefetch_related('media_files')
-            .annotate(
-                is_liked=Exists(Post.likes.through.objects.filter(post=OuterRef('pk'), user=user)),
-                is_favored=Exists(Post.favorites.through.objects.filter(post=OuterRef('pk'), user=user)),
-            )
         )
 
 

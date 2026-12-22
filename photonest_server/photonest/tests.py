@@ -12,7 +12,9 @@ from django.conf import settings
 from django.contrib.auth.models import Permission, User
 from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import Client, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -517,6 +519,73 @@ class GalleryTests(PhotonestTestCase):
                 html = self.client.get(f'/gallery?{query}').content.decode()
                 self.assertEqual(html.count('data-post="'), 1)
                 self.assertIn(expected, html)
+
+
+class LiveUpdateTests(PhotonestTestCase):
+    def updates(self, **params):
+        response = self.client.get(reverse('post_updates'), params)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        data['new'] = [int(pk) for pk in re.findall(r'data-post="(\d+)"', data['html'])]
+        return data
+
+    def test_new_posts_match_the_filters_of_the_page(self):
+        old = self.make_post(user=self.other)
+        for url in ('/', '/gallery'):
+            self.assertContains(self.client.get(url), f'data-live-latest="{old.pk}"')
+        first, second = self.make_post(user=self.other), self.make_post(description='Robotik')
+        hidden = self.make_post(user=self.other, is_reported=True)
+
+        data = self.updates(after=old.pk)
+        self.assertEqual(data['new'], [second.pk, first.pk])
+        self.assertEqual((data['latest'], data['total']), (hidden.pk, 3))
+        self.assertEqual(self.updates(after=old.pk, q='robotik')['new'], [second.pk])
+        self.assertEqual(self.updates(after=hidden.pk)['new'], [])
+        self.assertEqual(self.updates()['new'], [])
+
+    def test_only_newest_first_receives_new_posts(self):
+        self.make_post()
+        self.assertContains(self.client.get('/gallery?ordering=-uploaded_at'), 'data-live-latest')
+        self.assertNotContains(self.client.get('/gallery?ordering=-_like_count'), 'data-live-latest')
+
+    def test_reactions_and_missing_posts(self):
+        liked, reported, deleted = (self.make_post(user=self.other) for _ in range(3))
+        ids = f'{liked.pk}.{reported.pk}.{deleted.pk}'
+        liked.likes.set([self.student, self.moderator])
+        reported.report(self.student, 'Grund')
+        deleted.delete()
+        self.assertEqual(self.updates(ids=ids)['posts'], {str(liked.pk): [2, True, False]})
+
+        self.client.force_login(self.moderator)
+        liked.favorites.add(self.moderator)
+        self.assertEqual(self.updates(ids=ids)['posts'], {
+            str(liked.pk): [2, True, True], str(reported.pk): [0, False, False],
+        })
+
+    @override_settings(PAGINATION_LIMIT=2)
+    def test_too_many_new_posts_ask_for_a_reload(self):
+        old = self.make_post(media=0)
+        for _ in range(3):
+            self.make_post(media=0)
+        data = self.updates(after=old.pk)
+        self.assertEqual((data['too_many'], data['html']), (True, ''))
+
+    def test_strange_input_and_login(self):
+        self.assertEqual(self.updates(after='-1', ids="1' OR 1=1..99999999999999999999")['new'], [])
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse('post_updates')).status_code, 302)
+
+    def test_query_count_does_not_grow_with_posts(self):
+        def count():
+            with CaptureQueriesContext(connection) as queries:
+                self.updates(after=0, ids='.'.join(map(str, Post.objects.values_list('pk', flat=True))))
+            return len(queries) - 1
+        self.make_post(media=2)
+        self.updates()
+        few = count()
+        for _ in range(6):
+            self.make_post(media=2)
+        self.assertEqual(count(), few)
 
 
 class StatsTests(PhotonestTestCase):

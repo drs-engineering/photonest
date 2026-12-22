@@ -5,7 +5,7 @@
 {% block content %}
 <div class="flex items-baseline justify-between gap-4">
   <h1 class="text-3xl font-black md:text-5xl">Galerie</h1>
-  <p class="muted font-medium tabular-nums">{{ page_obj.paginator.count }} {{ page_obj.paginator.count|pluralize:"Beitrag,Beiträge" }}</p>
+  <p class="muted font-medium tabular-nums" data-live-total>{{ page_obj.paginator.count }} {{ page_obj.paginator.count|pluralize:"Beitrag,Beiträge" }}</p>
 </div>
 
 <form method="get" data-filter-form class="mt-5 mb-8" role="search">
@@ -40,12 +40,18 @@
   {% endif %}
 </form>
 
-{% if page_obj.object_list %}
-<div id="posts" class="post-grid">{% include 'photonest/elements/post_cards.html' with posts=page_obj %}</div>
-{% elif active_filters %}
-{% include 'photonest/elements/empty.html' with symbol="search" title="Nichts gefunden" text="Zu dieser Suche gibt es keine Beiträge. Probiere weniger Filter oder einen anderen Begriff." %}
-{% else %}
-{% include 'photonest/elements/empty.html' with title="Noch keine Beiträge" text="Lade das erste Foto hoch und mach den Anfang." %}
+<div role="status" class="pointer-events-none fixed inset-x-0 top-20 z-20 flex justify-center">
+  <button type="button" data-live-show hidden class="btn btn-neutral pointer-events-auto rounded-full shadow-lg">{% icon "arrow-up" "size-4" %}<span></span></button>
+</div>
+<div id="posts" class="post-grid" data-live="{% url 'post_updates' %}" {% if latest_post_id is not None %}data-live-latest="{{ latest_post_id }}"{% endif %}>{% include 'photonest/elements/post_cards.html' with posts=page_obj %}</div>
+{% if not page_obj.object_list %}
+<div data-live-empty>
+  {% if active_filters %}
+  {% include 'photonest/elements/empty.html' with symbol="search" title="Nichts gefunden" text="Zu dieser Suche gibt es keine Beiträge. Probiere weniger Filter oder einen anderen Begriff." %}
+  {% else %}
+  {% include 'photonest/elements/empty.html' with title="Noch keine Beiträge" text="Lade das erste Foto hoch und mach den Anfang." %}
+  {% endif %}
+</div>
 {% endif %}
 
 {% if page_obj.has_next %}
