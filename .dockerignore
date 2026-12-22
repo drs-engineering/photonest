@@ -1,15 +1,20 @@
 *.md
+*.pptx
 
 # git files
 .gitignore
-/.git
+.git
 
 # virtual environment
-/.venv
+**/.venv
+**/venv
 
-# project files
-db.sqlite3
-.env
+# lokale Daten und Geheimnisse gehören nie ins Image
+**/db.sqlite3
+**/.env
+**/media
+**/staticfiles
+**/__pycache__
 
 # nodejs + npm
-/node_modules
+**/node_modules

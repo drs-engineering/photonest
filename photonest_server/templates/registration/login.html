@@ -1,51 +1,33 @@
 {% extends "base.html" %}
+{% load static photonest_tags widget_tweaks %}
+{% block title %}Anmelden | PhotoNest{% endblock %}
 
 {% block base_content %}
-{% load static %}
-{% load widget_tweaks %}
+<main class="flex min-h-dvh items-center justify-center bg-primary p-4">
+  <div class="w-full max-w-sm rounded-box bg-base-100 p-7 sm:p-9">
+    <img src="{% static 'photonest/images/logo-mark.webp' %}" alt="" width="224" height="217" class="mx-auto w-36">
+    <h1 class="mt-3 text-center text-4xl font-black">PhotoNest</h1>
+    <p class="muted mt-1 text-center">HTL Waidhofen/Ybbs</p>
 
-<body class="w-full h-dvh overflow-y-scroll font-sans overscroll-none touch-pan-y touch-pinch-zoom flex flex-col items-center justify-center bg-base-300">
-    <div class="flex flex-col items-center bg-base-100 p-12  rounded-3xl shadow-2xl max-w-full max-sm:w-4/5">
-        <img class="w-4/5 max-w-56 aspect-1 mb-16" src="{% static 'photonest/images/logo.svg' %}">
-        <div class="w-54 h-fit text-error text-xs">
-            {% if form.errors %}
-            <p>Your username and password didn't match. Please try again.</p>
-            {% endif %}
+    {% if form.errors %}
+    <p role="alert" class="mt-6 flex items-start gap-2.5 rounded-field bg-error/10 p-3.5 text-sm font-medium text-error">{% icon "circle-alert" %} Benutzername oder Passwort stimmt nicht. Bitte versuche es noch einmal.</p>
+    {% elif next and user.is_authenticated %}
+    <p role="alert" class="mt-6 rounded-field bg-base-200 p-3.5 text-sm">Dein Konto hat keinen Zugriff auf diese Seite. Melde dich mit einem anderen Konto an.</p>
+    {% endif %}
 
-            {% if next %}
-                {% if user.is_authenticated %}
-                <p>Your account doesn't have access to this page. To proceed, please login with an account that has access.</p>
-                {% endif %}
-            {% endif %}
-        </div>
-
-        <form method="post" action="{% url 'login' %}" class="flex flex-col items-center">
-            {% csrf_token %}
-            <div class="m-1 w-56 p-1">
-                <label class="input validator rounded-full text-base">
-                    <svg class="h-[1em] opacity-50" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g stroke-linejoin="round" stroke-linecap="round" stroke-width="2.5" fill="none" stroke="currentColor"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></g></svg>
-                    {{ form.username | attr:"placeholder:Benutzername" }}
-                  </label>
-                  <p class="validator-hint hidden">
-                    Must be 3 to 30 characters
-                    <br/>containing only letters, numbers or dash
-                  </p>
-            </div>
-            <div class="m-1 w-56 p-1">
-                <label class="input validator rounded-full text-base">
-                    <svg class="h-[1em] opacity-50" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g stroke-linejoin="round" stroke-linecap="round" stroke-width="2.5" fill="none" stroke="currentColor"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle></g></svg>
-                    {{ form.password | attr:"placeholder:Passwort" }}
-                </label>
-                <p class="validator-hint hidden">
-                Must be more than 8 characters, including
-                <br/>At least one number
-                <br/>At least one lowercase letter
-                <br/>At least one uppercase letter
-            </div>
-            <input type="submit" value="Login" class="btn btn-primary m-6 w-56 rounded-full">
-            <input type="hidden" name="next" value="{{ next }}">
-        </form>
-    </div>
-</body>
-
+    <form method="post" action="{% url 'login' %}" class="mt-7 flex flex-col gap-4">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <div>
+        <label for="id_username" class="mb-1.5 block font-semibold">Benutzername</label>
+        {% render_field form.username class="input input-lg w-full text-base" autocapitalize="none" spellcheck="false" %}
+      </div>
+      <div>
+        <label for="id_password" class="mb-1.5 block font-semibold">Passwort</label>
+        {% render_field form.password class="input input-lg w-full text-base" %}
+      </div>
+      <button type="submit" class="btn btn-neutral btn-lg mt-2 w-full">Anmelden</button>
+    </form>
+  </div>
+</main>
 {% endblock %}

@@ -1,107 +1,169 @@
 @import "tailwindcss";
-@config "../tailwind.config.js";
 
-@plugin "daisyui";
+@source "../../templates";
+@source "../../../templates";
+@source "../../../photonest/templates";
+@source "../../../photonest/templatetags";
+@source "../../../photonest/static/photonest/js";
+@source "../../../docu/templates";
+
+/* dark: folgt dem in den Einstellungen gewählten Theme, nicht nur dem System */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@plugin "daisyui" {
+  themes: light --default, dark --prefersdark;
+}
+
 @plugin "daisyui/theme" {
   name: "light";
-  default: false;
-  prefersdark: false;
+  default: true;
   color-scheme: "light";
   --color-base-100: oklch(100% 0 0);
-  --color-base-200: oklch(98% 0 0);
-  --color-base-300: oklch(55% 0.013 58.071);
-  --color-base-content: oklch(21% 0.006 285.885);
-  --color-primary: oklch(76% 0.188 70.08);
-  --color-primary-content: oklch(0% 0 0);
-  --color-secondary: oklch(76% 0.188 70.08);
-  --color-secondary-content: oklch(0% 0 0);
-  --color-accent: oklch(76% 0.188 70.08);
-  --color-accent-content: oklch(0% 0 0);
-  --color-neutral: oklch(14% 0.005 285.823);
-  --color-neutral-content: oklch(92% 0.004 286.32);
-  --color-info: oklch(74% 0.16 232.661);
-  --color-info-content: oklch(29% 0.066 243.157);
-  --color-success: oklch(76% 0.177 163.223);
-  --color-success-content: oklch(37% 0.077 168.94);
-  --color-warning: oklch(82% 0.189 84.429);
-  --color-warning-content: oklch(41% 0.112 45.904);
-  --color-error: oklch(63% 0.237 25.331);
-  --color-error-content: oklch(27% 0.105 12.094);
+  --color-base-200: oklch(96.5% 0.004 80);
+  --color-base-300: oklch(90% 0.007 80);
+  --color-base-content: oklch(23% 0.008 70);
+  --color-primary: oklch(80% 0.172 73);
+  --color-primary-content: oklch(20% 0.03 70);
+  --color-secondary: oklch(30% 0.008 70);
+  --color-secondary-content: oklch(98% 0 0);
+  --color-accent: oklch(80% 0.172 73);
+  --color-accent-content: oklch(20% 0.03 70);
+  --color-neutral: oklch(23% 0.008 70);
+  --color-neutral-content: oklch(98% 0 0);
+  --color-info: oklch(55% 0.14 245);
+  --color-info-content: oklch(99% 0 0);
+  --color-success: oklch(53% 0.13 155);
+  --color-success-content: oklch(99% 0 0);
+  --color-warning: oklch(82% 0.17 84);
+  --color-warning-content: oklch(28% 0.06 70);
+  --color-error: oklch(56% 0.21 25);
+  --color-error-content: oklch(99% 0 0);
   --radius-selector: 2rem;
-  --radius-field: 1rem;
+  --radius-field: 0.75rem;
   --radius-box: 1rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 1;
-  --noise: 0;
-}
-
-@plugin "daisyui/theme" {
-  name: "dark";
-  default: false;
-  prefersdark: true;
-  color-scheme: "dark";
-  --color-base-100: oklch(21% 0.034 264.665);
-  --color-base-200: oklch(25.33% 0.016 252.42);
-  --color-base-300: oklch(21.15% 0.012 254.09);
-  --color-base-content: oklch(97.807% 0.029 256.847);
-  --color-primary: oklch(58% 0.233 277.117);
-  --color-primary-content: oklch(96% 0.018 272.314);
-  --color-secondary: oklch(65% 0.241 354.308);
-  --color-secondary-content: oklch(94% 0.028 342.258);
-  --color-accent: oklch(77% 0.152 181.912);
-  --color-accent-content: oklch(38% 0.063 188.416);
-  --color-neutral: oklch(14% 0.005 285.823);
-  --color-neutral-content: oklch(92% 0.004 286.32);
-  --color-info: oklch(74% 0.16 232.661);
-  --color-info-content: oklch(29% 0.066 243.157);
-  --color-success: oklch(76% 0.177 163.223);
-  --color-success-content: oklch(37% 0.077 168.94);
-  --color-warning: oklch(82% 0.189 84.429);
-  --color-warning-content: oklch(41% 0.112 45.904);
-  --color-error: oklch(63% 0.237 25.331);
-  --color-error-content: oklch(27% 0.105 12.094);
-  --radius-selector: 2rem;
-  --radius-field: 1rem;
-  --radius-box: 1rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 1;
-  --noise: 0;
-}
-@plugin "daisyui/theme" {
-  name: "highcontrast";
-  default: false;
-  prefersdark: false;
-  color-scheme: "light";
-  --color-base-100: oklch(27% 0.006 286.033);
-  --color-base-200: oklch(98% 0 0);
-  --color-base-300: oklch(95% 0 0);
-  --color-base-content: oklch(74% 0.16 232.661);
-  --color-primary: oklch(45% 0.24 277.023);
-  --color-primary-content: oklch(93% 0.034 272.788);
-  --color-secondary: oklch(65% 0.241 354.308);
-  --color-secondary-content: oklch(94% 0.028 342.258);
-  --color-accent: oklch(77% 0.152 181.912);
-  --color-accent-content: oklch(38% 0.063 188.416);
-  --color-neutral: oklch(14% 0.005 285.823);
-  --color-neutral-content: oklch(92% 0.004 286.32);
-  --color-info: oklch(74% 0.16 232.661);
-  --color-info-content: oklch(29% 0.066 243.157);
-  --color-success: oklch(76% 0.177 163.223);
-  --color-success-content: oklch(37% 0.077 168.94);
-  --color-warning: oklch(82% 0.189 84.429);
-  --color-warning-content: oklch(41% 0.112 45.904);
-  --color-error: oklch(63% 0.237 25.331);
-  --color-error-content: oklch(27% 0.105 12.094);
-  --radius-selector: 0rem;
-  --radius-field: 0rem;
-  --radius-box: 0rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
   --depth: 0;
   --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "dark";
+  prefersdark: true;
+  color-scheme: "dark";
+  --color-base-100: oklch(20% 0.004 70);
+  --color-base-200: oklch(25% 0.005 70);
+  --color-base-300: oklch(34% 0.006 70);
+  --color-base-content: oklch(94% 0.005 80);
+  --color-primary: oklch(80% 0.165 73);
+  --color-primary-content: oklch(20% 0.03 70);
+  --color-secondary: oklch(88% 0.005 80);
+  --color-secondary-content: oklch(20% 0.004 70);
+  --color-accent: oklch(80% 0.165 73);
+  --color-accent-content: oklch(20% 0.03 70);
+  --color-neutral: oklch(94% 0.005 80);
+  --color-neutral-content: oklch(20% 0.004 70);
+  --color-info: oklch(76% 0.11 240);
+  --color-info-content: oklch(22% 0.04 245);
+  --color-success: oklch(77% 0.14 158);
+  --color-success-content: oklch(23% 0.05 158);
+  --color-warning: oklch(84% 0.16 84);
+  --color-warning-content: oklch(28% 0.06 70);
+  --color-error: oklch(71% 0.17 22);
+  --color-error-content: oklch(20% 0.05 22);
+  --radius-selector: 2rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@font-face {
+  font-family: "Figtree";
+  src: url("../../photonest/fonts/figtree.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  h1, h2, h3 {
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-base-content);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .icon {
+    display: inline-block;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Like- und Favoriten-Button: aktiver Zustand kommt allein aus aria-pressed */
+  .toggle-btn {
+    @apply inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2 font-semibold tabular-nums transition active:scale-90;
+  }
+  .toggle-btn:disabled {
+    @apply cursor-default opacity-60 active:scale-100;
+  }
+  .toggle-btn[aria-pressed="true"] .icon {
+    fill: currentColor;
+  }
+
+  .muted {
+    color: color-mix(in oklab, var(--color-base-content) 68%, transparent);
+  }
+
+  .post-grid {
+    @apply grid grid-cols-2 gap-x-3 gap-y-6 md:grid-cols-3 md:gap-x-5 md:gap-y-8 xl:grid-cols-4;
+  }
+
+  /* Ein- und ausschaltbare Filter */
+  .chip {
+    @apply inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-base-300 bg-base-100 px-4 text-sm font-medium transition hover:border-base-content/40;
+  }
+  .chip:has(:checked) {
+    @apply border-neutral bg-neutral text-neutral-content;
+  }
+  .chip:has(:focus-visible) {
+    outline: 2px solid var(--color-base-content);
+    outline-offset: 2px;
+  }
+
+  .carousel-track {
+    @apply flex h-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain;
+    scrollbar-width: none;
+  }
+  .carousel-track > * {
+    @apply flex h-full w-full shrink-0 snap-center items-center justify-center;
+  }
+
+  /* Logo passend zum Hintergrund */
+  .logo-dark { display: none; }
+  [data-theme="dark"] .logo-dark { display: block; }
+  [data-theme="dark"] .logo-light { display: none; }
 }

@@ -1,23 +1,12 @@
-{% url 'home' as home_url %}
-{% url 'gallery' as gallery_url %}
-{% url 'dashboard' as dashboard_url %}
-{% url 'profile' as profile_url %}
-
-<div class="w-full md:w-fit h-fit bg-base-100 rounded-xl flex flex-row drop-shadow-[0_0px_5px_rgba(0,0,0,0.25)] md:px-6 justify-center">
-    <a href="{{ home_url }}" class="m-2 mx-4 flex flex-col items-center">
-        <i class="{% if request.path == home_url %}fa-solid{% else %}fa-regular{% endif %} fa-house"></i>
-        <span class="{% if request.path == home_url %}border-b-4{% endif %}">Home</span>
-    </a>
-    <a href="{{ gallery_url }}" class="m-2 mx-4 flex flex-col items-center">
-        <i class="{% if request.path == gallery_url %}fa-solid{% else %}fa-regular{% endif %} fa-rectangle-history"></i>
-        <span class="{% if request.path == gallery_url %}border-b-4{% endif %}">Gallerie</span>
-    </a>
-    <a href="{{ dashboard_url }}" class="m-2 mx-4 flex flex-col items-center">
-        <i class="{% if request.path == dashboard_url %}fa-solid{% else %}fa-regular{% endif %} fa-chart-simple"></i>
-        <span class="{% if request.path == dashboard_url %}border-b-4{% endif %}">Dashboard</span>
-    </a>
-    <a href="{{ profile_url }}" class="m-2 mx-4 flex flex-col items-center">
-        <i class="{% if request.path == profile_url %}fa-solid{% else %}fa-regular{% endif %} fa-user"></i>
-        <span class="{% if request.path == profile_url %}border-b-4{% endif %}">Profil</span>
-    </a>
-</div>
+{% load photonest_tags %}
+{% with page=request.resolver_match.url_name %}
+<nav aria-label="Hauptnavigation" class="fixed inset-x-0 bottom-0 z-30 border-t border-base-300 bg-base-100 pb-[env(safe-area-inset-bottom)] md:hidden">
+  <div class="grid h-16 grid-cols-5 items-center text-xs font-medium">
+    <a href="{% url 'home' %}" {% if page == 'home' %}aria-current="page"{% endif %} class="muted flex flex-col items-center gap-1 py-2 aria-[current]:font-bold aria-[current]:text-base-content">{% icon "house" "size-6" %}Home</a>
+    <a href="{% url 'gallery' %}" {% if page == 'gallery' %}aria-current="page"{% endif %} class="muted flex flex-col items-center gap-1 py-2 aria-[current]:font-bold aria-[current]:text-base-content">{% icon "images" "size-6" %}Galerie</a>
+    <button type="button" data-upload-open aria-label="Fotos oder Videos hochladen" class="mx-auto flex size-13 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-content transition active:scale-90">{% icon "plus" "size-7" %}</button>
+    <a href="{% url 'dashboard' %}" {% if page == 'dashboard' %}aria-current="page"{% endif %} class="muted flex flex-col items-center gap-1 py-2 aria-[current]:font-bold aria-[current]:text-base-content">{% icon "chart-column" "size-6" %}Dashboard</a>
+    <a href="{% url 'profile' %}" {% if page == 'profile' or page == 'settings' %}aria-current="page"{% endif %} class="muted flex flex-col items-center gap-1 py-2 aria-[current]:font-bold aria-[current]:text-base-content">{% icon "user" "size-6" %}Profil</a>
+  </div>
+</nav>
+{% endwith %}

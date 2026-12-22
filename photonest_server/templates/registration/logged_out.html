@@ -1,14 +1,14 @@
 {% extends "base.html" %}
+{% load static %}
+{% block title %}Abgemeldet | PhotoNest{% endblock %}
 
 {% block base_content %}
-{% load static %}
-{% load widget_tweaks %}
-
-<body class="w-full h-fit min-h-screen flex flex-rol justify-center items-center bg-base-300">
-    <div class="flex flex-col items-center bg-base-100 p-8 rounded-3xl shadow-2xl">
-        <p>Sie wurden abgemeldet!</p>
-        <a href="{% url 'login'%}" class="btn btn-primary m-2">Anmelden</a>
-    </div>
-</body>
-
+<main class="flex min-h-dvh items-center justify-center bg-primary p-4">
+  <div class="w-full max-w-sm rounded-box bg-base-100 p-9 text-center">
+    <img src="{% static 'photonest/images/logo-mark.webp' %}" alt="" width="224" height="217" class="mx-auto w-28">
+    <h1 class="mt-4 text-2xl font-black">Du bist abgemeldet</h1>
+    <p class="muted mt-1">Bis bald!</p>
+    <a href="{% url 'login' %}" class="btn btn-neutral btn-lg mt-6 w-full">Wieder anmelden</a>
+  </div>
+</main>
 {% endblock %}

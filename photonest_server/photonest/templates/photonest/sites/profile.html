@@ -1,123 +1,51 @@
 {% extends 'photonest/base/base.html' %}
-
-{% block title %}Profil | Photonest{% endblock %}
+{% load static photonest_tags %}
+{% block title %}Profil | PhotoNest{% endblock %}
 
 {% block content %}
-{% load static %}
-{% load widget_tweaks %}
-{% load medal_tags %}
-{% load avatar_tags %}
-
-<main class="w-full h-full flex flex-col items-center pb-12">
-    <h1 class="text-4xl font-bold m-6">PROFIL</h1>
-
-    <div class="flex flex-row fixed top-4 right-4 text-2xl">
-      <form action="/accounts/logout/" method="POST" class="flex flex-row items-center m-1 cursor-pointer">
-        {% csrf_token %}
-        <button type="submit"><i class="fa-regular fa-right-from-bracket cursor-pointer"></i></button>
-      </form>
-      <a href="{% url 'settings' %}" class="bt btn-ghost m-1 max-md:fixed max-md:left-4"><i class="fa-regular fa-gear"></i></a>
-      <a href="{% url 'docu' %}" class="bt btn-ghost m-1 max-md:fixed max-md:left-12"><i class="fa-regular fa-circle-info"></i></a>
-    </div>
-
-    <div class="avatar avatar-placeholder">
-      <div class="bg-primary/10 text-primary-content w-16 rounded-full">
-        <span class="text-2xl font-bold">{{ user.username|user_initials }}</span>
-      </div>
-    </div>
-
-    <p class="text-2xl mt-4"><i class="fa-regular fa-user"></i>&ensp;{{ user }}</p>
-
-    <div class="divider w-4/5 self-center"></div>
-
-    <div class="flex flex-col items-center">
-        <h1 class="text-xl font-bold m-6"><i class="fa-regular fa-upload"></i>&ensp;Uploads</h1>
-        <div class="avatar-group">
-            <div class="flex flex-col items-center">
-              <div class="avatar">
-                <div class="w-20">
-                  <img src="{% static 'photonest/images/medals/medal-bronze-uploads.webp' %}" class="{% if request.user|has_medal:'uploads, bronze' == False %}grayscale blur-sm{% endif %}"/>
-                </div>
-              </div>
-              <p class="text-md font-bold {% if request.user|has_medal:'uploads, bronze' == False %}text-base-content/50{% endif %}">{% bronze_count %}</p>
-            </div>
-            <div class="flex flex-col items-center">
-              <div class="avatar">
-                <div class="w-20">
-                  <img src="{% static 'photonest/images/medals/medal-silver-uploads.webp' %}" class="{% if request.user|has_medal:'uploads, silver' == False %}grayscale blur-sm{% endif %}"/>
-                </div>
-              </div>
-              <p class="text-md font-bold {% if request.user|has_medal:'uploads, silver' == False %}text-base-content/50{% endif %}">{% silver_count %}</p>
-            </div>
-            <div class="flex flex-col items-center">
-              <div class="avatar">
-                <div class="w-20">
-                  <img src="{% static 'photonest/images/medals/medal-gold-uploads.webp' %}" class="{% if request.user|has_medal:'uploads, gold' == False %}grayscale blur-sm{% endif %}"/>
-                </div>
-              </div>
-              <p class="text-md font-bold {% if request.user|has_medal:'uploads, gold' == False %}text-base-content/50{% endif %}">{% gold_count %}</p>
-            </div>
-          </div>
-    </div>
-
-    <div class="flex flex-col items-center">
-      <h1 class="text-xl font-bold m-6"><i class="fa-regular fa-heart"></i>&ensp;Likes</h1>
-      <div class="avatar-group">
-          <div class="flex flex-col items-center">
-            <div class="avatar">
-              <div class="w-20">
-                <img src="{% static 'photonest/images/medals/medal-bronze-likes.webp' %}" class="{% if request.user|has_medal:'likes, bronze' == False %}grayscale blur-sm{% endif %}"/>
-              </div>
-            </div>
-            <p class="text-md font-bold {% if request.user|has_medal:'likes, bronze' == False %}text-base-content/50{% endif %}">{% bronze_count %}</p>
-          </div>
-          <div class="flex flex-col items-center">
-            <div class="avatar">
-              <div class="w-20">
-                <img src="{% static 'photonest/images/medals/medal-silver-likes.webp' %}" class="{% if request.user|has_medal:'likes, silver' == False %}grayscale blur-sm{% endif %}"/>
-              </div>
-            </div>
-            <p class="text-md font-bold {% if request.user|has_medal:'likes, silver' == False %}text-base-content/50{% endif %}">{% silver_count %}</p>
-          </div>
-          <div class="flex flex-col items-center">
-            <div class="avatar">
-              <div class="w-20">
-                <img src="{% static 'photonest/images/medals/medal-gold-likes.webp' %}" class="{% if request.user|has_medal:'likes, gold' == False %}grayscale blur-sm{% endif %}"/>
-              </div>
-            </div>
-            <p class="text-md font-bold {% if request.user|has_medal:'likes, gold' == False %}text-base-content/50{% endif %}">{% gold_count %}</p>
-          </div>
-        </div>
+<div class="flex flex-wrap items-center gap-4 md:gap-6">
+  <span class="flex size-20 shrink-0 items-center justify-center rounded-full bg-primary text-3xl font-black text-primary-content md:size-24 md:text-4xl" aria-hidden="true">{{ user|initials }}</span>
+  <div class="min-w-0 flex-1">
+    <h1 class="text-2xl font-black [overflow-wrap:anywhere] md:text-4xl">{{ user|display_name }}</h1>
+    <p class="muted [overflow-wrap:anywhere]">{{ user.username }}</p>
   </div>
-
-  <div class="flex flex-col items-center">
-    <h1 class="text-xl font-bold m-6"><i class="fa-regular fa-bullseye-arrow"></i>&ensp;Verwendungen</h1>
-    <div class="avatar-group">
-        <div class="flex flex-col items-center">
-          <div class="avatar">
-            <div class="w-20">
-              <img src="{% static 'photonest/images/medals/medal-bronze-used.webp' %}" class="{% if request.user|has_medal:'uses, bronze' == False %}grayscale blur-sm{% endif %}"/>
-            </div>
-          </div>
-          <p class="text-md font-bold {% if request.user|has_medal:'uses, bronze' == False %}text-base-content/50{% endif %}">{% bronze_count %}</p>
-        </div>
-        <div class="flex flex-col items-center">
-          <div class="avatar">
-            <div class="w-20">
-              <img src="{% static 'photonest/images/medals/medal-silver-used.webp' %}" class="{% if request.user|has_medal:'uses, silver' == False %}grayscale blur-sm{% endif %}"/>
-            </div>
-          </div>
-          <p class="text-md font-bold {% if request.user|has_medal:'uses, silver' == False %}text-base-content/50{% endif %}">{% silver_count %}</p>
-        </div>
-        <div class="flex flex-col items-center">
-          <div class="avatar">
-            <div class="w-20">
-              <img src="{% static 'photonest/images/medals/medal-gold-used.webp' %}" class="{% if request.user|has_medal:'uses, gold' == False %}grayscale blur-sm{% endif %}"/>
-            </div>
-          </div>
-          <p class="text-md font-bold {% if request.user|has_medal:'uses, gold' == False %}text-base-content/50{% endif %}">{% gold_count %}</p>
-        </div>
-      </div>
+  <div class="flex w-full flex-wrap gap-2 md:w-auto">
+    <a href="{% url 'settings' %}" class="btn max-md:flex-1">{% icon "settings" "size-4" %} Einstellungen</a>
+    <a href="{% url 'docu' %}" class="btn max-md:flex-1">{% icon "circle-question-mark" "size-4" %} Hilfe</a>
+    <form action="{% url 'logout' %}" method="post" class="max-md:flex-1">
+      {% csrf_token %}
+      <button type="submit" class="btn max-md:w-full">{% icon "log-out" "size-4" %} Abmelden</button>
+    </form>
   </div>
-</main>
+</div>
+
+<h2 class="mt-10 mb-4 text-2xl font-extrabold">Medaillen</h2>
+<div class="grid gap-4 lg:grid-cols-3">
+  {% for medal in medals %}
+  <section class="rounded-box bg-base-200 p-5">
+    <h3 class="flex items-center gap-2 font-bold">{% icon medal.icon %} {{ medal.label }} <span class="ml-auto text-3xl font-black tabular-nums">{{ medal.count }}</span></h3>
+    <ul class="mt-4 grid grid-cols-3 gap-2 text-center">
+      {% for tier in medal.tiers %}
+      <li>
+        <img src="{% static tier.image %}" alt="" width="84" height="98" loading="lazy" class="mx-auto h-auto w-21 {% if not tier.reached %}opacity-30 grayscale{% endif %}">
+        <span class="mt-1 block text-sm font-semibold {% if not tier.reached %}muted{% endif %}">{{ tier.label }}</span>
+        <span class="muted flex items-center justify-center gap-1 text-sm">{% if tier.reached %}Erreicht{% else %}{% icon "lock" "size-3" %} ab {{ tier.limit }}{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    <progress class="progress progress-primary mt-4 h-2.5" value="{{ medal.percent }}" max="100" aria-label="Fortschritt bis zur nächsten Medaille"></progress>
+    <p class="muted mt-1 text-sm">{% if medal.next %}Noch {{ medal.missing }} bis {{ medal.next.label }}{% else %}Alle Medaillen erreicht. Stark!{% endif %}</p>
+  </section>
+  {% endfor %}
+</div>
+
+<div class="mt-12 mb-4 flex items-center justify-between gap-4">
+  <h2 class="text-2xl font-extrabold">Meine Beiträge</h2>
+  {% if own_posts %}<a href="{% url 'gallery' %}?only_mine=on" class="btn btn-ghost">Alle ansehen {% icon "chevron-right" "size-4" %}</a>{% endif %}
+</div>
+{% if own_posts %}
+<div class="post-grid">{% include 'photonest/elements/post_cards.html' with posts=own_posts %}</div>
+{% else %}
+{% include 'photonest/elements/empty.html' with symbol="image-plus" title="Du hast noch nichts hochgeladen" text="Mit deinem ersten Beitrag sammelst du auch deine ersten Punkte für eine Medaille." %}
+{% endif %}
 {% endblock %}

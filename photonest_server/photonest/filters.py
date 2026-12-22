@@ -1,8 +1,9 @@
 import django_filters
 from django import forms
+from django.db.models import Q
+
 from .models import Post, SchoolClass
-from django.db.models import Count
-import re
+from .permissions import is_moderator
 
 
 def extract_year(class_name: str):
@@ -12,72 +13,34 @@ def extract_year(class_name: str):
 
 def extract_department(class_name: str):
     """
-    Extrahiert die Abteilung MIT dem 'H'.
+    Extrahiert die Abteilung ohne das führende 'H'.
 
-    Beispiele:
-    1AHIT  → HIT
-    1BHWIM → HWIM
-    3AHET  → HET
-    1AHMBA → HMBA
-    1AFME  → FME
+    Beispiele: 1AHIT → IT, 1BHWIM → WIM, 3AHET → ET, 1AFME → FME
     """
-    if not class_name:
-        return ""
+    rest = (class_name or "")[2:].upper()
+    return rest.removeprefix('H')
 
-    # z. B. HIT, HWIM, HET, FME ...
-    rest = class_name[2:].lower()
 
-    # Großbuchstaben-Blöcke finden
-    if rest.startswith('h'): rest = rest[1:]
-
-    return rest.upper()
+def checkbox_filter(label, method):
+    return django_filters.BooleanFilter(label=label, method=method, widget=forms.CheckboxInput)
 
 
 class PostFilter(django_filters.FilterSet):
-    only_favorites = django_filters.BooleanFilter(
-        method='filter_favorites',
-        label='Nur meine Favoriten',
-        widget=forms.CheckboxInput(attrs={'class': 'checkbox'})
-    )
-
-    only_reported = django_filters.BooleanFilter(
-        method='filter_is_reported',
-        label='Gemeldete Posts',
-        widget=forms.CheckboxInput(attrs={'class': 'checkbox'})
-    )
-    
-    only_liked = django_filters.BooleanFilter(
-        method='filter_liked',
-        label='Nur meine Likes',
-        widget=forms.CheckboxInput(attrs={'class': 'checkbox'})
-    )
-    
-    is_used = django_filters.BooleanFilter(
-        method='filter_is_used',
-        label='Nur verwendete Posts',
-        widget=forms.CheckboxInput(attrs={'class': 'checkbox'}),
-        lookup_expr='exact'
-    )
-    
+    q = django_filters.CharFilter(label='Suche', method='filter_search')
     school_class = django_filters.ModelChoiceFilter(
-        queryset=SchoolClass.objects.all(),
-        label='Klasse',
-        empty_label='Alle Klassen'
+        queryset=SchoolClass.objects.all(), label='Klasse', empty_label='Alle Klassen'
     )
-
-    year = django_filters.ChoiceFilter(
-        label="Jahrgang",
-        choices=[],  # wird im __init__ gesetzt
-        method="filter_year",
-        empty_label='Alle Jahrgänge'
-    )
-
     department = django_filters.ChoiceFilter(
-        label="Abteilung",
-        choices=[],  # wird im __init__ gesetzt
-        method="filter_department",
-        empty_label='Alle Abteilungen'
+        label='Abteilung', method='filter_department', empty_label='Alle Abteilungen'
     )
+    year = django_filters.ChoiceFilter(
+        label='Jahrgang', method='filter_year', empty_label='Alle Jahrgänge'
+    )
+    only_mine = checkbox_filter('Meine Beiträge', 'filter_mine')
+    only_liked = checkbox_filter('Von mir geliked', 'filter_liked')
+    only_favorites = checkbox_filter('Meine Favoriten', 'filter_favorites')
+    is_used = checkbox_filter('Bereits verwendet', 'filter_is_used')
+    only_reported = checkbox_filter('Gemeldet', 'filter_is_reported')
 
     ordering = django_filters.OrderingFilter(
         choices=[
@@ -91,63 +54,58 @@ class PostFilter(django_filters.FilterSet):
             '_like_count': '_like_count',
         },
         label='Sortierung',
-        initial='-uploaded_at',
+        empty_label=None,
     )
+
+    MODERATOR_FILTERS = ('only_favorites', 'is_used', 'only_reported')
 
     class Meta:
         model = Post
         fields = []
 
-    # --------------------------------------------------------------------
-    #                           FILTER METHODEN  
-    # --------------------------------------------------------------------
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
 
-    def filter_favorites(self, queryset, name, value):
-        if value and hasattr(self, 'request'):
-            return queryset.filter(favorites=self.request.user)
-        return queryset
-    
-    def filter_is_reported(self, queryset, name, value):
-        if value and hasattr(self, 'request'):
-            return queryset.filter(is_reported=True)
-        else:
-            return queryset.filter(is_reported=False)
+        # Gemeldete Posts sehen nur Moderator:innen – auch bei händisch gebauter URL
+        if not is_moderator(self.request.user):
+            for name in self.MODERATOR_FILTERS:
+                del self.filters[name]
+            self.queryset = self.queryset.visible()
 
-    def filter_liked(self, queryset, name, value):
-        if value and hasattr(self, 'request'):
-            return queryset.filter(likes=self.request.user)
-        return queryset
-    
-    def filter_is_used(self, queryset, name, value):
-        if value and hasattr(self, 'request'):
-            return queryset.filter(is_used=True)
-        return queryset
+        # Nur anbieten, was es laut Klassenliste wirklich gibt
+        class_names = list(SchoolClass.objects.values_list('class_name', flat=True))
+        for name, extract in (('year', extract_year), ('department', extract_department)):
+            values = sorted({value for value in map(extract, class_names) if value})
+            self.filters[name].extra['choices'] = [(value, value) for value in values]
 
-    def filter_year(self, queryset, name, value):
-        return queryset.filter(school_class__class_name__startswith=value)
+    def filter_search(self, queryset, name, value):
+        for word in value.split():
+            queryset = queryset.filter(
+                Q(description__icontains=word)
+                | Q(school_class__class_name__icontains=word)
+                | Q(user__username__icontains=word)
+                | Q(user__first_name__icontains=word)
+                | Q(user__last_name__icontains=word)
+            )
+        return queryset
 
     def filter_department(self, queryset, name, value):
         return queryset.filter(school_class__class_name__iendswith=value)
 
-    # --------------------------------------------------------------------
-    #                     AUTOMATISCHE GENERIERUNG
-    # --------------------------------------------------------------------
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    def filter_year(self, queryset, name, value):
+        return queryset.filter(school_class__class_name__startswith=value)
 
-        # Likes sortierbar machen
-        self.queryset = self.queryset.annotate(_like_count=Count('likes'))
+    def filter_mine(self, queryset, name, value):
+        return queryset.filter(user=self.request.user) if value else queryset
 
-        if not self.data.get('ordering'):
-            self.queryset = self.queryset.order_by('-uploaded_at')
+    def filter_liked(self, queryset, name, value):
+        return queryset.filter(likes=self.request.user) if value else queryset
 
-        # Alle Klassen aus DB:
-        class_names = SchoolClass.objects.values_list("class_name", flat=True)
+    def filter_favorites(self, queryset, name, value):
+        return queryset.filter(favorites=self.request.user) if value else queryset
 
-        # 🔥 Jahrgänge dynamisch erzeugen
-        years = sorted({extract_year(c) for c in class_names if extract_year(c)})
-        self.filters["year"].extra["choices"] = [(y, y) for y in years]
+    def filter_is_used(self, queryset, name, value):
+        return queryset.filter(is_used=True) if value else queryset
 
-        # 🔥 Abteilungen dynamisch erzeugen
-        departments = sorted({extract_department(c) for c in class_names if extract_department(c)})
-        self.filters["department"].extra["choices"] = [(d, d) for d in departments]
+    def filter_is_reported(self, queryset, name, value):
+        return queryset.filter(is_reported=bool(value))

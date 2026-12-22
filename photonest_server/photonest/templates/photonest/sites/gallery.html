@@ -1,117 +1,56 @@
 {% extends 'photonest/base/base.html' %}
-
-{% block title %}Gallerie | Photonest{% endblock %}
+{% load photonest_tags widget_tweaks %}
+{% block title %}Galerie | PhotoNest{% endblock %}
 
 {% block content %}
-{% load static %}
-{% load widget_tweaks %}
-<main class="w-full h-full flex flex-col items-center">
-    <h1 class="text-4xl font-bold m-6">GALLERIE</h1>
-    <button class="btn btn-primary rounded-full fixed bottom-18 right-2 md:right-1/12 z-10" onclick="createPost_modal.showModal()">
-        <i class="fa-regular fa-plus"></i>
-        <span class="max-md:hidden ml-2">Post hochladen</span>
-    </button>
+<div class="flex items-baseline justify-between gap-4">
+  <h1 class="text-3xl font-black md:text-5xl">Galerie</h1>
+  <p class="muted font-medium tabular-nums">{{ page_obj.paginator.count }} {{ page_obj.paginator.count|pluralize:"Beitrag,Beiträge" }}</p>
+</div>
 
-    <div class="collapse collapse-arrow bg-base-100 border-base-300 border w-full max-md:max-w-96 overflow-visible md:w-1/2">
-      <input type="checkbox" />
-      <div class="collapse-title font-semibold"><i class="fa-regular fa-filter"></i>&ensp;Filter</div>
-      <div class="collapse-content text-sm">
-        <form method="get">
-          <div class="flex flex-col md:flex-row md:justify-evenly md:flex-wrap">
-            <fieldset class="fieldset m-1">
-              <legend class="fieldset-legend">Sortierung</legend>
-              {% render_field filter.form.ordering class="w-full select rounded-full" %}
-            </fieldset>
+<form method="get" data-filter-form class="mt-5 mb-8" role="search">
+  <div class="flex flex-wrap gap-2 md:flex-nowrap">
+    <label class="input w-full text-base md:flex-1">
+      {% icon "search" "size-5 muted" %}
+      <span class="sr-only">Beiträge durchsuchen</span>
+      {% render_field form.q type="search" placeholder="Beschreibung, Klasse oder Person suchen" %}
+    </label>
+    {% render_field form.ordering class="select min-w-0 flex-1 text-base md:w-56 md:flex-none" aria-label="Sortierung" %}
+    <button type="button" data-filter-toggle aria-expanded="{% if active_filter_count %}true{% else %}false{% endif %}" aria-controls="filter-panel" class="btn">{% icon "sliders-horizontal" "size-4" %} Filter{% if active_filter_count %}<span class="badge badge-neutral badge-sm">{{ active_filter_count }}</span>{% endif %}</button>
+  </div>
 
-            <fieldset class="fieldset m-1">
-              <legend class="fieldset-legend">Klasse</legend>
-              {% render_field filter.form.school_class class="w-full select rounded-full" %}
-            </fieldset>
-
-            <fieldset class="fieldset m-1">
-              <legend class="fieldset-legend">Abteilung</legend>
-              {% render_field filter.form.department class="w-full select rounded-full" %}
-            </fieldset>
-
-            <fieldset class="fieldset m-1">
-              <legend class="fieldset-legend">Jahrgang</legend>
-              {% render_field filter.form.year class="w-full select rounded-full" %}
-            </fieldset>
-
-            <fieldset class="fieldset m-1">
-              <legend class="fieldset-legend">Likes</legend>
-              <label class="fieldset-label" for="{{ filter.form.only_liked.id_for_label }}">
-                {% render_field filter.form.only_liked class="checkbox" %}
-                {{ filter.form.only_liked.label }}
-              </label>
-            </fieldset>
-            {% if rquest.user.is_superuser or perms.photonest.favor_post %}
-            <fieldset class="fieldset m-1">
-              <legend class="fieldset-legend">Favoriten</legend>
-              <label class="fieldset-label" for="{{ filter.form.only_favorites.id_for_label }}">
-                {% render_field filter.form.only_favorites class="checkbox" %}
-                {{ filter.form.only_favorites.label }}
-              </label>
-            </fieldset>
-
-            <fieldset class="fieldset m-1">
-              <legend class="fieldset-legend">Verwendet</legend>
-              <label class="fieldset-label" for="{{ filter.form.is_used.id_for_label }}">
-                {% render_field filter.form.is_used class="checkbox" %}
-                {{ filter.form.is_used.label }}
-              </label>
-            </fieldset>
-
-            <fieldset class="fieldset m-1">
-              <legend class="fieldset-legend">Gemeldet</legend>
-              <label class="fieldset-label" for="{{ filter.form.only_reported.id_for_label }}">
-                {% render_field filter.form.only_reported class="checkbox" %}
-                {{ filter.form.only_reported.label }}
-              </label>
-            </fieldset>
-            {% endif %}
-          </div>
-          <div class="flex flex-row justify-center mt-4">
-              <a href="?" class="btn btn-error btn-soft m-1"><i class="fa-regular fa-filter-slash"></i>&ensp;Zurücksetzen</a>
-              <button type="submit" class="btn btn-primary m-1"><i class="fa-regular fa-filter"></i>&ensp;Filtern</button>  
-          </div>
-        </form>
+  <div id="filter-panel" class="mt-3 rounded-box bg-base-200 p-4 md:p-5" {% if not active_filter_count %}hidden{% endif %}>
+    <div class="grid gap-3 sm:grid-cols-3">
+      {% for field in form %}{% if field.name == 'school_class' or field.name == 'department' or field.name == 'year' %}
+      <div>
+        <label for="{{ field.id_for_label }}" class="mb-1 block text-sm font-semibold">{{ field.label }}</label>
+        {% render_field field class="select w-full text-base" %}
       </div>
+      {% endif %}{% endfor %}
     </div>
+    <div class="mt-4 flex flex-wrap gap-2">
+      {% for field in form %}{% if field|widget_type == 'checkboxinput' %}
+      <label class="chip">{% render_field field class="sr-only" %}{{ field.label }}</label>
+      {% endif %}{% endfor %}
+    </div>
+    <noscript><button class="btn btn-neutral mt-4">Anwenden</button></noscript>
+  </div>
+  {% if active_filters %}
+  <a href="{% url 'gallery' %}" class="btn btn-ghost btn-sm mt-3">{% icon "x" "size-4" %} Suche und Filter zurücksetzen</a>
+  {% endif %}
+</form>
 
-    <div id="post-container" class="w-full md:px-16 h-full flex flex-col md:flex-row items-center justify-center flex-wrap p-4">
-      {% include 'photonest/elements/gallery_posts.html' %}
-    </div>
+{% if page_obj.object_list %}
+<div id="posts" class="post-grid">{% include 'photonest/elements/post_cards.html' with posts=page_obj %}</div>
+{% elif active_filters %}
+{% include 'photonest/elements/empty.html' with symbol="search" title="Nichts gefunden" text="Zu dieser Suche gibt es keine Beiträge. Probiere weniger Filter oder einen anderen Begriff." %}
+{% else %}
+{% include 'photonest/elements/empty.html' with title="Noch keine Beiträge" text="Lade das erste Foto hoch und mach den Anfang." %}
+{% endif %}
 
-    {% if page_obj.has_next %}
-    <div class="flex justify-center w-full mb-8">
-        <button 
-            id="load-more"
-            data-next-page="{{ page_obj.next_page_number }}"
-            class="btn btn-primary btn-md mt-4 rounded-full btn-soft">
-            Mehr laden
-        </button>
-    </div>
-    {% endif %}
-</main>
-<dialog id="createPost_modal" class="modal">
-    <div class="modal-box">
-      <form method="dialog">
-        <button class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2"><i class="fa-regular fa-xmark text-lg"></i></button>
-      </form>
-      <h3 class="text-lg font-bold">Beitrag hochladen</h3>
-      {% include 'photonest/elements/create_post.html' %}
-    </div>
-  </dialog>
-<script src="{% static 'photonest/js/post_like.js' %}?v={{ timestamp }}"></script>
-<script src="{% static 'photonest/js/post_favor.js' %}?v={{ timestamp }}"></script>
-<script src="{% static 'photonest/js/post_mediaPlayer.js' %}?v={{ timestamp }}"></script>
-<script>
-  document.addEventListener('DOMContentLoaded', function() {
-      const select = document.getElementById('id_ordering');
-      if (select && !select.value) {
-          select.value = '-uploaded_at';
-      }
-  });
-</script>
+{% if page_obj.has_next %}
+<div class="mt-10 flex justify-center">
+  <button type="button" data-load-more="{{ page_obj.next_page_number }}" data-url="{% url 'gallery_load_more' %}" class="btn btn-lg">Mehr laden</button>
+</div>
+{% endif %}
 {% endblock %}

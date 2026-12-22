@@ -1,87 +1,40 @@
-{% extends "photonest/base/base.html" %}
-{% block title %}Versionshistorie | Photonest{% endblock %}
+{% extends 'photonest/base/base.html' %}
+{% load photonest_tags %}
+{% block title %}Verlauf | PhotoNest{% endblock %}
+
 {% block content %}
-<div class="w-full md:w-2/3 mx-auto px-4">
-  <h1 class="text-2xl font-bold mb-4 text-center">Versionshistorie für Post #{{ post.id }} von {{ post.user }}</h1>
-  <a href="{% url 'view_post' post.id %}" class="btn btn-primary btn-soft mb-4"><i class="fa-solid fa-arrow-left"></i>&ensp;Zurück zum Post</a>
+<div class="mx-auto max-w-3xl">
+  <a href="{% url 'view_post' post.id %}" class="btn btn-ghost -ml-4 mb-3">{% icon "arrow-left" "size-4" %} Zum Beitrag</a>
+  <h1 class="text-3xl font-black md:text-4xl">Verlauf</h1>
+  <p class="muted mt-1">Alle Änderungen am Beitrag Nr. {{ post.id }} von {{ post.user|display_name }}, die neueste zuerst.</p>
 
-  <div class="bg-base-100 rounded-lg p-4 mb-8">
-    <div class="hidden md:block">
-      <table class="table w-full">
-        <thead>
-          <tr>
-            <th>Version</th>
-            <th>Datum</th>
-            <th>Benutzer</th>
-            <th>Änderungen</th>
-            <th>Details</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for version in versions %}
-          <tr>
-            <td>{{ forloop.revcounter }}</td>
-            <td>{{ version.timestamp|date:"SHORT_DATETIME_FORMAT" }}</td>
-            <td>{{ version.actor|default:"unknown" }}</td>
-            <td>
-              {% if version.action == 0 %}
-                <span class="badge badge-success">Erstellt</span>
-              {% elif version.action == 1 %}
-                <span class="badge badge-info">Aktualisiert</span>
-              {% elif version.action == 2 %}
-                <span class="badge badge-error">Gelöscht</span>
-              {% endif %}
-            </td>
-            <td>
-              <button class="btn btn-xs btn-ghost" onclick="document.getElementById('version_details_{{ version.id }}').showModal()">
-                <i class="fa-regular fa-eye"></i>
-              </button>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-
-    <div class="md:hidden space-y-4">
-      {% for version in versions %}
-      <div class="shadow-xl border border-base-300 rounded-lg p-4">
-        <div class="flex justify-between mb-2">
-          <span class="text-sm font-semibold">Version</span>
-          <span>#{{ forloop.revcounter }}</span>
-        </div>
-        <div class="flex justify-between mb-2">
-          <span class="text-sm font-semibold">Datum</span>
-          <span>{{ version.timestamp|date:"SHORT_DATETIME_FORMAT" }}</span>
-        </div>
-        <div class="flex justify-between mb-2">
-          <span class="text-sm font-semibold">Benutzer</span>
-          <span>{{ version.actor|default:"unknown" }}</span>
-        </div>
-        <div class="flex justify-between mb-2">
-          <span class="text-sm font-semibold">Änderung</span>
-          <span>
-            {% if version.action == 0 %}
-              <span class="badge badge-success">Erstellt</span>
-            {% elif version.action == 1 %}
-              <span class="badge badge-info">Aktualisiert</span>
-            {% elif version.action == 2 %}
-              <span class="badge badge-error">Gelöscht</span>
-            {% endif %}
-          </span>
-        </div>
-        <div class="text-right mt-2">
-          <button class="btn btn-soft btn-block" onclick="document.getElementById('version_details_{{ version.id }}').showModal()">
-            <i class="fa-regular fa-eye"></i>&ensp;Details
-          </button>
-        </div>
-      </div>
-      {% endfor %}
-    </div>
-  </div>
+  <ol class="mt-8 flex flex-col gap-3">
+    {% for version in versions %}
+    <li>
+      <details class="group rounded-box border border-base-300" {% if forloop.first %}open{% endif %}>
+        <summary class="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+          {% if version.action == 0 %}<span class="badge badge-success">Erstellt</span>
+          {% elif version.action == 2 %}<span class="badge badge-error">Gelöscht</span>
+          {% else %}<span class="badge badge-info">Geändert</span>{% endif %}
+          <span class="font-semibold">{% if version.actor %}{{ version.actor|display_name }}{% else %}System{% endif %}</span>
+          <time class="muted text-sm" datetime="{{ version.timestamp|date:'c' }}">{{ version.timestamp|date:"j. F Y, H:i" }} Uhr</time>
+          <span class="ml-auto transition group-open:rotate-90">{% icon "chevron-right" "size-4" %}</span>
+        </summary>
+        <dl class="grid gap-x-6 gap-y-3 border-t border-base-300 p-4 sm:grid-cols-[9rem_minmax(0,1fr)]">
+          {% for field in version.changed_fields %}
+          <dt class="font-semibold">{{ field.label }}</dt>
+          <dd class="[overflow-wrap:anywhere] max-sm:-mt-2">
+            {% if field.old %}<del class="text-error">{{ field.old }}</del>{% endif %}
+            {% if field.old and field.new %}<span aria-hidden="true">→</span>{% endif %}
+            {% if field.new %}<ins class="text-success no-underline">{{ field.new }}</ins>{% elif not field.old %}<span class="muted">leer</span>{% endif %}
+          </dd>
+          {% empty %}<dd class="muted">Keine Feldänderungen erkannt</dd>{% endfor %}
+        </dl>
+      </details>
+    </li>
+    {% empty %}
+    <li>{% include 'photonest/elements/empty.html' with symbol="history" title="Noch kein Verlauf" text="Für diesen Beitrag wurden keine Änderungen aufgezeichnet." %}</li>
+    {% endfor %}
+  </ol>
 </div>
-
-{% for version in versions %}
-{% include 'photonest/dialogs/post_version.html' %}
-{% endfor %}
 {% endblock %}

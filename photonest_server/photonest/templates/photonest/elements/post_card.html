@@ -1,0 +1,38 @@
+{% load photonest_tags %}
+<article data-post="{{ post.id }}" class="group min-w-0">
+  <a href="{% url 'view_post' post.id %}" data-post-open="{% url 'post_detail' post.id %}" class="relative block aspect-[4/5] overflow-hidden rounded-box bg-base-200">
+    {% with media=post.media_files.all.0 %}
+      {% if not media %}
+        <span class="muted flex size-full items-center justify-center">{% icon "image-off" "size-8" %}</span>
+      {% elif media.media_type == 'photo' %}
+        <img src="{% thumbnail media 'card' %}" alt="{{ post.description|truncatechars:80 }}" loading="{% if eager %}eager{% else %}lazy{% endif %}" decoding="async" class="size-full object-cover transition duration-300 group-hover:scale-[1.03]">
+      {% else %}
+        <video src="{{ media.media_file.url }}#t=0.1" preload="metadata" muted playsinline tabindex="-1" aria-label="{{ post.description|truncatechars:80 }}" class="pointer-events-none size-full object-cover"></video>
+        <span class="absolute inset-0 m-auto flex size-14 items-center justify-center rounded-full bg-black/60 text-white">{% icon "play" "size-6" %}</span>
+      {% endif %}
+    {% endwith %}
+
+    <span class="absolute bottom-2.5 left-2.5">{% include 'photonest/elements/class_badge.html' with school_class=post.school_class %}</span>
+    {% if post.media_count > 1 %}
+    <span class="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs font-bold text-white">{% icon "images" "size-3.5" %}{{ post.media_count }}<span class="sr-only"> Medien</span></span>
+    {% endif %}
+    {% if post.is_reported %}
+    <span class="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-warning px-2 py-0.5 text-xs font-bold text-warning-content">{% icon "flag" "size-3.5" %}Gemeldet</span>
+    {% elif post.is_used %}
+    <span class="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-xs font-bold text-black">{% icon "circle-check" "size-3.5" %}Verwendet</span>
+    {% endif %}
+  </a>
+  <div class="mt-2 px-0.5">
+    <p class="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere] md:text-base">{{ post.description }}</p>
+    <div class="mt-0.5 flex items-center justify-between gap-1">
+      <p class="muted min-w-0 text-xs leading-snug md:text-sm">
+        <span class="block truncate">{{ post.user|display_name }}</span>
+        <time class="block" datetime="{{ post.uploaded_at|date:'c' }}">{{ post.uploaded_at|date:"j. M Y" }}</time>
+      </p>
+      <div class="-mr-2 flex shrink-0 items-center">
+        {% if show_favor %}{% include 'photonest/elements/favor_button.html' %}{% endif %}
+        {% include 'photonest/elements/like_button.html' %}
+      </div>
+    </div>
+  </div>
+</article>

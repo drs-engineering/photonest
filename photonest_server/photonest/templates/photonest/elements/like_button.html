@@ -1,0 +1,6 @@
+{% load photonest_tags %}
+<button type="button" class="toggle-btn text-error" data-toggle-url="{% url 'like_post' post.id %}" data-toggle-key="like-{{ post.id }}"
+  aria-pressed="{% if post.is_liked %}true{% else %}false{% endif %}" aria-label="Gefällt mir"
+  {% if post.user_id == user.id %}disabled title="Eigene Beiträge kannst du nicht liken"{% endif %}>
+  {% icon "heart" "size-6" %}<span data-toggle-count>{{ post.like_count }}</span>
+</button>

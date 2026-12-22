@@ -29,4 +29,16 @@
 - **Datenbank**: MySQL
 - **Containerisierung**: Docker & Docker Compose
 - **Webserver**: Nginx
+
+---
+
+## 🚀 Ausprobieren
+
+Lokaler Dev-Server mit Demo-Daten auf <http://localhost:8000>:
+
+```bash
+docker compose -f docker-compose.dev.yaml up --build
+```
+
+Zugangsdaten und alles Weitere stehen in der [Entwicklungs-Doku](docs/developement_setup.md).
   

@@ -1,120 +1,26 @@
 {% extends 'photonest/base/base.html' %}
-
-{% block title %}Einstellungen | Photonest{% endblock %}
+{% load static photonest_tags %}
+{% block title %}Einstellungen | PhotoNest{% endblock %}
 
 {% block content %}
-{% load static %}
-{% load widget_tweaks %}
+<div class="mx-auto max-w-2xl">
+  <a href="{% url 'profile' %}" class="btn btn-ghost -ml-4 mb-3">{% icon "arrow-left" "size-4" %} Zum Profil</a>
+  <h1 class="text-3xl font-black md:text-4xl">Einstellungen</h1>
 
-<main class="w-full h-full flex flex-col items-center pb-12">
-    <h1 class="text-4xl font-bold m-6">EINSTELLUNGEN</h1>
-
-    <div class="flex flex-row fixed top-4 left-4 text-2xl">
-        <a href="{% url 'profile' %}" class="bt btn-ghost m-1 max-md:fixed max-md:left-4"><i class="fa-solid fa-arrow-left"></i></a>
+  <fieldset class="mt-8">
+    <legend class="mb-3 text-xl font-bold">Darstellung</legend>
+    <div class="grid grid-cols-3 gap-3" data-theme-picker>
+      <label class="flex cursor-pointer flex-col items-center gap-2 rounded-box border-2 border-base-300 px-2 py-6 text-center font-semibold hover:border-base-content/40 has-checked:border-primary has-checked:bg-primary/15 has-focus-visible:border-base-content"><input type="radio" name="theme" value="system" class="sr-only">{% icon "monitor" "size-7" %} System</label>
+      <label class="flex cursor-pointer flex-col items-center gap-2 rounded-box border-2 border-base-300 px-2 py-6 text-center font-semibold hover:border-base-content/40 has-checked:border-primary has-checked:bg-primary/15 has-focus-visible:border-base-content"><input type="radio" name="theme" value="light" class="sr-only">{% icon "sun" "size-7" %} Hell</label>
+      <label class="flex cursor-pointer flex-col items-center gap-2 rounded-box border-2 border-base-300 px-2 py-6 text-center font-semibold hover:border-base-content/40 has-checked:border-primary has-checked:bg-primary/15 has-focus-visible:border-base-content"><input type="radio" name="theme" value="dark" class="sr-only">{% icon "moon" "size-7" %} Dunkel</label>
     </div>
+    <p class="muted mt-3 text-sm">„System“ übernimmt die Einstellung deines Geräts. Die Auswahl gilt für diesen Browser.</p>
+  </fieldset>
 
-    <div class="w-full h-full flex flex-col justify-between items-center">
-      <div class="w-full flex flex-col justify-center items-center p-4">
-        <fieldset class="fieldset">
-          <legend class="fieldset-legend text-lg">Theme</legend>
-          <label class="flex gap-2 cursor-pointer items-center">
-            <input type="radio" name="theme-radios" class="radio radio-sm theme-controller" value="system"/>
-            Systemstandard
-          </label>
-          <label class="flex gap-2 cursor-pointer items-center">
-            <input type="radio" name="theme-radios" class="radio radio-sm theme-controller" value="light"/>
-            Light
-          </label>
-          <label class="flex gap-2 cursor-pointer items-center">
-            <input type="radio" name="theme-radios" class="radio radio-sm theme-controller" value="dark"/>
-            Dark
-          </label>
-        </fieldset>
-      </div>
-      <footer class="w-full h-fit p-4 flex flex-col items-center justify-center text-center">
-        <img src="{% static 'photonest/images/drs_logo_light.webp' %}" class="w-48" id="drs-logo-light">
-        <img src="{% static 'photonest/images/drs_logo_dark.webp' %}" class="w-48 hidden" id="drs-logo-dark">
-        <p>&copy; Elia Dieminger, Tobias Riener, Tobias Schippany - HTBLuVA Waidhofen an der Ybbs</p>
-      </footer>
-    </div>
-    <script>
-      document.addEventListener('DOMContentLoaded', function() {
-          function setCookie(name, value, days) {
-              const date = new Date();
-              date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
-              const expires = "expires=" + date.toUTCString();
-              document.cookie = name + "=" + value + ";" + expires + ";path=/;SameSite=Lax";
-          }
-
-          function getCookie(name) {
-            const cookieName = name + "=";
-            const decodedCookie = decodeURIComponent(document.cookie);
-            const cookies = decodedCookie.split(';');
-            
-            for(let i = 0; i < cookies.length; i++) {
-                let cookie = cookies[i].trim();
-                if (cookie.indexOf(cookieName) === 0) {
-                    return cookie.substring(cookieName.length, cookie.length);
-                }
-            }
-            return null;
-          }
-      
-          function deleteCookie(name) {
-              document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
-          }
-
-          const themeRadios = document.querySelectorAll('input[name="theme-radios"]');
-          const savedTheme = getCookie('theme');
-
-          if(savedTheme) {
-              themeRadios.forEach(radio => {
-                  radio.checked = (radio.value === savedTheme);
-              });
-              document.documentElement.setAttribute('data-theme', savedTheme);
-          } else {
-              document.querySelector('input[value="system"]').checked = true;
-              const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-              document.documentElement.setAttribute('data-theme', systemTheme);
-          }
-
-          themeRadios.forEach(radio => {
-              radio.addEventListener('change', function() {
-                  if(this.checked) {
-                      if(this.value === 'system') {
-                          deleteCookie('theme');
-                          const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-                          document.documentElement.setAttribute('data-theme', systemTheme);
-                          changeIMG(this.value);
-                      } else {
-                          setCookie('theme', this.value, 365);
-                          document.documentElement.setAttribute('data-theme', this.value);
-                          changeIMG(this.value);
-                      }
-                  }
-              });
-          });
-
-          window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
-              if(!getCookie('theme')) {
-                  const newTheme = e.matches ? 'dark' : 'light';
-                  document.documentElement.setAttribute('data-theme', newTheme);
-              }
-          });
-      });
-
-      function changeIMG(savedTheme){
-        if(document.getElementById('drs-logo-dark')){
-          if(savedTheme == 'dark'){
-            document.getElementById('drs-logo-light').style.display = 'none';
-            document.getElementById('drs-logo-dark').style.display = 'block';
-          }
-          else{
-            document.getElementById('drs-logo-light').style.display = 'block';
-            document.getElementById('drs-logo-dark').style.display = 'none';
-          }
-        }
-      }
-    </script>
-</main>
+  <footer class="muted mt-20 flex flex-col items-center gap-4 border-t border-base-300 pt-8 text-center text-sm">
+    <img src="{% static 'photonest/images/drs_logo_light.webp' %}" alt="DRS Engineering" class="logo-light w-40">
+    <img src="{% static 'photonest/images/drs_logo_dark.webp' %}" alt="DRS Engineering" class="logo-dark w-40">
+    <p>&copy; Elia Dieminger, Tobias Riener, Tobias Schippany<br>HTBLuVA Waidhofen an der Ybbs</p>
+  </footer>
+</div>
 {% endblock %}

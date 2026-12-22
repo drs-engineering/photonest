@@ -1,0 +1,9 @@
+{% extends 'photonest/base/base.html' %}
+{% load photonest_tags %}
+{% block title %}{{ post.description|truncatechars:50 }} | PhotoNest{% endblock %}
+
+{% block content %}
+<h1 class="sr-only">Beitrag von {{ post.user|display_name }}</h1>
+<a href="{% url 'gallery' %}" class="btn btn-ghost -ml-4 mb-3">{% icon "arrow-left" "size-4" %} Zur Galerie</a>
+<div class="overflow-hidden rounded-box border border-base-300">{% include 'photonest/elements/post_detail.html' %}</div>
+{% endblock %}

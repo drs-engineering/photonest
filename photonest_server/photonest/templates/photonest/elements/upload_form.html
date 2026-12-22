@@ -1,0 +1,7 @@
+<form method="post" enctype="multipart/form-data" action="{% url 'create_post' %}" data-upload-form data-remember-class class="flex flex-col gap-4">
+  {% csrf_token %}
+  <input type="hidden" name="next">
+  {% include 'photonest/elements/upload_fields.html' %}
+  {% include 'photonest/elements/upload_progress.html' %}
+  <button type="submit" class="btn btn-primary btn-lg w-full">Beitrag veröffentlichen</button>
+</form>

@@ -1,32 +1,83 @@
-{% extends 'base.html' %}
-{% load static %}
-{% block title %}Docu | Photonest{% endblock %}
+{% extends 'photonest/base/base.html' %}
+{% load photonest_tags %}
+{% block title %}Hilfe | PhotoNest{% endblock %}
 
-{% block base_content %}
+{% block content %}
+<div class="mx-auto max-w-5xl">
+  <h1 class="text-3xl font-black md:text-5xl">So funktioniert PhotoNest</h1>
+  <p class="muted mt-3 max-w-2xl text-lg">PhotoNest sammelt Fotos und Videos aus dem Schulalltag. Die Social-Media-Verantwortlichen wählen daraus Inhalte für Instagram und Facebook aus.</p>
 
-<body class="w-full h-full flex flex-col items-center">
-    <main class="w-full h-fit flex flex-grow flex-col items-center pb-18">
-        <h1 class="text-4xl font-bold m-6">Dokumentation</h1>
+  <nav aria-label="Inhalt" class="mt-6 flex flex-wrap gap-2">
+    <a href="#hochladen" class="chip">Hochladen</a>
+    <a href="#galerie" class="chip">Galerie</a>
+    <a href="#beitrag" class="chip">Beiträge</a>
+    <a href="#dashboard" class="chip">Dashboard</a>
+    <a href="#profil" class="chip">Profil</a>
+    <a href="#verantwortliche" class="chip">Für Verantwortliche</a>
+  </nav>
 
-        <div class="flex flex-row fixed top-4 left-4 text-2xl">
-            <a href="/" class="bt btn-ghost m-1 max-md:fixed max-md:left-4">
-                <i class="fa-regular fa-house">
-                </i>
-            </a>
-        </div>
+  <div class="mt-10 grid gap-x-12 gap-y-10 md:grid-cols-2 [&_h2]:mb-2 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2.5 [&_h2]:text-2xl [&_h2]:font-extrabold [&_section]:scroll-mt-24 [&_li]:mt-1.5 [&_ul]:list-disc [&_ul]:pl-5">
+    <section id="hochladen">
+      <h2>{% icon "image-plus" "size-6" %} Beitrag hochladen</h2>
+      <p>Tippe auf <strong>Hochladen</strong> (am Handy der Plus-Knopf in der Mitte der Leiste).</p>
+      <ul>
+        <li>Wähle Fotos und Videos aus: JPG, PNG, WebP, MP4, MOV oder WebM.</li>
+        <li>Das erste Bild ist das Titelbild in der Galerie.</li>
+        <li>Gib deine Klasse an und beschreibe in höchstens 500 Zeichen, was zu sehen ist.</li>
+        <li>Lade nur Bilder hoch, mit denen alle Abgebildeten einverstanden sind.</li>
+      </ul>
+    </section>
 
-        <div class="space-y-4 md:space-y-6">
-            {% include 'docu/sites/navbar.html' %}
-            
+    <section id="galerie">
+      <h2>{% icon "images" "size-6" %} Galerie</h2>
+      <p>Hier findest du alle Beiträge der Schule. Weitere werden beim Scrollen automatisch geladen.</p>
+      <ul>
+        <li>Die Suche findet Begriffe in Beschreibung, Klasse und Namen.</li>
+        <li>Unter <strong>Filter</strong> grenzt du nach Klasse, Abteilung und Jahrgang ein oder zeigst nur deine eigenen Beiträge.</li>
+        <li>Sortiere nach Datum oder Beliebtheit.</li>
+      </ul>
+    </section>
 
-            <div id="content-uebersicht" class="content">{% include 'docu/sites/overview.html' %}</div>
-            <div id="content-home" class="content" style="display: none;">{% include 'docu/sites/home.html' %}</div>
-            <div id="content-gallerie" class="content" style="display: none;">{% include 'docu/sites/gallery.html' %}</div>
-            <div id="content-dashboard" class="content" style="display: none;">{% include 'docu/sites/dashboard.html' %}</div>
-            <div id="content-profil" class="content" style="display: none;">{% include 'docu/sites/profil.html' %}</div>
-        </div>
-    </main>
-    <script src="{% static 'docu/js/navbar.js' %}"></script>
-</body>
+    <section id="beitrag">
+      <h2>{% icon "heart" "size-6" %} Beiträge ansehen</h2>
+      <p>Ein Tipp auf das Bild öffnet den Beitrag mit allen Fotos und Videos.</p>
+      <ul>
+        <li>Mit dem Herz vergibst du ein Like. Eigene Beiträge kannst du nicht liken.</li>
+        <li>Ein Tipp auf ein Foto zeigt es in voller Größe.</li>
+        <li>Passt etwas nicht? Mit <strong>Melden</strong> wird der Beitrag sofort ausgeblendet und geprüft.</li>
+        <li>Eigene Beiträge kannst du bearbeiten und löschen.</li>
+      </ul>
+    </section>
 
+    <section id="dashboard">
+      <h2>{% icon "chart-column" "size-6" %} Dashboard</h2>
+      <p>Die Ranglisten zeigen die aktivsten Personen und Klassen.</p>
+      <ul>
+        <li>Personen werden über die gesamte Zeit gewertet, Klassen im laufenden Schuljahr.</li>
+        <li><strong>Genutzt</strong> zählt Beiträge, die für Social Media heruntergeladen wurden.</li>
+        <li>Ein Tipp auf eine Spalte sortiert die Liste um.</li>
+      </ul>
+    </section>
+
+    <section id="profil">
+      <h2>{% icon "user" "size-6" %} Profil</h2>
+      <p>Dein Profil zeigt deine Beiträge und deine Medaillen in Bronze, Silber und Gold für Uploads, Likes und Verwendungen.</p>
+      <ul>
+        <li>Unter <strong>Einstellungen</strong> wechselst du zwischen heller und dunkler Darstellung.</li>
+        <li><strong>Abmelden</strong> findest du ebenfalls hier.</li>
+      </ul>
+    </section>
+
+    <section id="verantwortliche">
+      <h2>{% icon "star" "size-6" %} Für Verantwortliche</h2>
+      <p>Mit der Berechtigung für Social Media kannst du zusätzlich:</p>
+      <ul>
+        <li>Beiträge mit dem Stern als Favorit merken und danach filtern,</li>
+        <li>Medien einzeln oder gesammelt herunterladen. Der Beitrag gilt danach als verwendet,</li>
+        <li>gemeldete Beiträge prüfen, freigeben oder löschen,</li>
+        <li>Beiträge duplizieren und den Verlauf aller Änderungen ansehen.</li>
+      </ul>
+    </section>
+  </div>
+</div>
 {% endblock %}

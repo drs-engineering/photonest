@@ -11,12 +11,8 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 """
 
 from pathlib import Path
-import os 
+import os
 from dotenv import load_dotenv
-import ldap
-from django_auth_ldap.config import LDAPSearch, GroupOfNamesType 
-#from django_auth_ldap.backend import LDAPBackend
-from django_auth_ldap.config import LDAPGroupQuery
 
 def str_to_bool(value: str) -> bool:
     return value.lower() in ('true', '1', 't', 'yes', 'y')
@@ -35,21 +31,20 @@ SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = str_to_bool(os.getenv('DJANGO_DEBUG', "False"))
 
-ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS').split(',')
-CORS_ALLOW_CREDENTIALS = True
+if DEBUG and not SECRET_KEY:
+    SECRET_KEY = 'insecure-development-key'
 
-CORS_ORIGIN_ALLOW_ALL = True
+ALLOWED_HOSTS = [
+    h.strip() for h in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h.strip()
+]
 
-CORS_ALLOW_CREDENTIALS = True
+CSRF_TRUSTED_ORIGINS = ['https://' + h for h in ALLOWED_HOSTS if h != '*']
 
-
-CSRF_TRUSTED_ORIGINS = ['https://' + h for h in ALLOWED_HOSTS]
-
-CORS_REPLACE_HTTPS_REFERER = True
-
-CSRF_COOKIE_DOMAIN = os.getenv('CSRF_COOKIE_DOMAIN')
-
-CORS_ORIGIN_WHITELIST = CSRF_TRUSTED_ORIGINS
+# Ein Cookie kann nur für genau eine Domain gelten. Bei einer Liste (oder keinem
+# Wert) wird es an den aufgerufenen Host gebunden, sonst verwirft es der Browser.
+CSRF_COOKIE_DOMAIN = os.getenv('CSRF_COOKIE_DOMAIN') or None
+if CSRF_COOKIE_DOMAIN and ',' in CSRF_COOKIE_DOMAIN:
+    CSRF_COOKIE_DOMAIN = None
 
 
 # Application definition
@@ -61,7 +56,6 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    "django_browser_reload",
     'django_filters',
     'tailwind',
     'theme',
@@ -81,9 +75,12 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    "django_browser_reload.middleware.BrowserReloadMiddleware",
     'auditlog.middleware.AuditlogMiddleware',
 ]
+
+if DEBUG:
+    INSTALLED_APPS.append('django_browser_reload')
+    MIDDLEWARE.append('django_browser_reload.middleware.BrowserReloadMiddleware')
 
 ROOT_URLCONF = 'photonest_server.urls'
 
@@ -100,6 +97,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'photonest.context_processors.photonest',
             ],
         },
     },
@@ -127,6 +125,10 @@ else:
             'PASSWORD': os.getenv('DB_PASSWORD'),
             'HOST': os.getenv('DB_HOST', 'localhost'),
             'PORT': os.getenv('DB_PORT', '3306'),
+            # Verbindungen wiederverwenden statt bei jedem Request neu aufzubauen
+            'CONN_MAX_AGE': 60,
+            'CONN_HEALTH_CHECKS': True,
+            'OPTIONS': {'connect_timeout': 10},
         }
     }
 
@@ -170,11 +172,6 @@ MEDIA_URL = "/media/"
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATIC_URL = '/static/'
 
-STATIC_DIRS = [
-    BASE_DIR / 'static',
-    BASE_DIR / 'photonest' / 'static',
-]
-
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
@@ -200,51 +197,89 @@ INTERNAL_IPS = [
 # Login
 LOGIN_REDIRECT_URL = '/'
 
-#AD/LDAP
-AUTH_LDAP_GLOBAL_OPTIONS = {
-    ldap.OPT_X_TLS_REQUIRE_CERT: ldap.OPT_X_TLS_NEVER,  # Zertifikate ignorieren
-    ldap.OPT_DEBUG_LEVEL: 255  # Ausführliches LDAP-Logging
+# AD/LDAP – nur aktiv, wenn ein Server konfiguriert ist
+AUTHENTICATION_BACKENDS = ['django.contrib.auth.backends.ModelBackend']
+
+AUTH_LDAP_SERVER_URI = os.getenv('LDAP_HOST')
+
+if AUTH_LDAP_SERVER_URI:
+    import ldap
+    from django_auth_ldap.config import GroupOfNamesType, LDAPSearch
+
+    AUTHENTICATION_BACKENDS.insert(0, 'django_auth_ldap.backend.LDAPBackend')
+
+    AUTH_LDAP_GLOBAL_OPTIONS = {
+        ldap.OPT_X_TLS_REQUIRE_CERT: ldap.OPT_X_TLS_NEVER,  # Zertifikate ignorieren
+        ldap.OPT_DEBUG_LEVEL: int(os.getenv('LDAP_DEBUG_LEVEL', '0')),
+    }
+
+    # Ein nicht erreichbarer LDAP-Server darf keinen Worker blockieren
+    AUTH_LDAP_CONNECTION_OPTIONS = {
+        ldap.OPT_NETWORK_TIMEOUT: 5,
+        ldap.OPT_TIMEOUT: 10,
+    }
+
+    AUTH_LDAP_BIND_DN = os.getenv('LDAP_BIND_DN', '')
+    AUTH_LDAP_BIND_PASSWORD = os.getenv('LDAP_BIND_PASSWORD', '')
+    AUTH_LDAP_USER_SEARCH = LDAPSearch(
+        os.getenv('LDAP_USER_SEARCH'), ldap.SCOPE_SUBTREE, "(uid=%(user)s)"
+    )
+
+    AUTH_LDAP_GROUP_SEARCH = LDAPSearch(
+        os.getenv('LDAP_GROUP_SEARCH'),
+        ldap.SCOPE_SUBTREE,
+        "(objectClass=groupOfNames)",
+    )
+
+    AUTH_LDAP_GROUP_TYPE = GroupOfNamesType(name_attr="cn")
+
+    if os.getenv('LDAP_SUPERUSER_FLAGS'):
+        AUTH_LDAP_USER_FLAGS_BY_GROUP = {
+            "is_superuser": os.getenv('LDAP_SUPERUSER_FLAGS'),
+        }
+
+    AUTH_LDAP_FIND_GROUP_PERMS = True
+
+    AUTH_LDAP_USER_ATTR_MAP = {
+        field: attr
+        for field, attr in {
+            "first_name": os.getenv('LDAP_USER_ATTR_FN'),
+            "last_name": os.getenv('LDAP_USER_ATTR_LN'),
+            "email": os.getenv('LDAP_USER_ATTR_EMAIL'),
+            "ldrole": os.getenv('LDAP_USER_ATTR_LDROLE'),
+        }.items()
+        if attr
+    }
+
+    AUTH_LDAP_ALWAYS_UPDATE_USER = True
+
+# Fehler landen in den Container-Logs (docker compose logs web)
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'simple': {'format': '{asctime} {levelname} {name}: {message}', 'style': '{'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'simple'},
+    },
+    'root': {'handlers': ['console'], 'level': 'WARNING'},
+    'loggers': {
+        'django': {
+            'handlers': ['console'],
+            'level': 'INFO' if DEBUG else 'WARNING',
+            'propagate': False,
+        },
+        'photonest': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+    },
 }
-
-AUTH_LDAP_SERVER_URI = os.getenv('LDAP_HOST') 
-
-AUTH_LDAP_BIND_DN = os.getenv('LDAP_BIND_DN')
-AUTH_LDAP_BIND_PASSWORD = os.getenv('LDAP_BIND_PASSWORD')
-AUTH_LDAP_USER_SEARCH = LDAPSearch(
-    os.getenv('LDAP_USER_SEARCH'), ldap.SCOPE_SUBTREE, "(uid=%(user)s)"
-)
-
-AUTH_LDAP_GROUP_SEARCH = LDAPSearch(
-    os.getenv('LDAP_GROUP_SEARCH'),
-    ldap.SCOPE_SUBTREE,
-    "(objectClass=groupOfNames)",
-)
-
-AUTH_LDAP_GROUP_TYPE = GroupOfNamesType(name_attr="cn")
-
-AUTH_LDAP_USER_FLAGS_BY_GROUP = {
-    "is_superuser": os.getenv('LDAP_SUPERUSER_FLAGS'),
-}
-
-AUTH_LDAP_FIND_GROUP_PERMS = True
-
-AUTH_LDAP_USER_ATTR_MAP = {
-    "first_name": os.getenv('LDAP_USER_ATTR_FN'),
-    "last_name": os.getenv('LDAP_USER_ATTR_LN'),
-    "email": os.getenv('LDAP_USER_ATTR_EMAIL'),
-    "ldrole": os.getenv('LDAP_USER_ATTR_LDROLE'),
-
-}
-
-AUTH_LDAP_ALWAYS_UPDATE_USER = True
-
-AUTHENTICATION_BACKENDS = [
-    "django_auth_ldap.backend.LDAPBackend",
-    "django.contrib.auth.backends.ModelBackend",
-]
 
 #PhotoNest Config
 BRONZE_MEDAL_LIMIT = int(os.getenv('BRONZE_MEDAL_LIMIT', "10"))
 SILVER_MEDAL_LIMIT = int(os.getenv('SILVER_MEDAL_LIMIT', "25"))
 GOLD_MEDAL_LIMIT = int(os.getenv('GOLD_MEDAL_LIMIT', "50"))
-PAGINATION_LIMIT = int(os.getenv('PAGINATION_LIMIT', "21"))
+PAGINATION_LIMIT = int(os.getenv('PAGINATION_LIMIT', "24"))
+
+# Upload-Grenzen. MAX_UPLOAD_MB muss zu client_max_body_size in nginx.conf passen.
+MAX_MEDIA_PER_POST = int(os.getenv('MAX_MEDIA_PER_POST', '15'))
+MAX_UPLOAD_MB = int(os.getenv('MAX_UPLOAD_MB', '200'))

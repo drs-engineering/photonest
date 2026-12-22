@@ -1,0 +1,31 @@
+{% load static photonest_tags %}
+{% with page=request.resolver_match.url_name %}
+<header class="sticky top-0 z-30 border-b border-base-300 bg-base-100">
+  <div class="mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 md:px-8">
+    <a href="{% url 'home' %}" class="mr-auto flex items-center gap-2.5 text-xl font-black tracking-tight md:mr-6">
+      <img src="{% static 'photonest/images/logo-mark.webp' %}" alt="" width="40" height="39" class="h-9 w-auto">
+      PhotoNest
+    </a>
+
+    {% if user.is_authenticated %}
+    <nav aria-label="Hauptnavigation" class="mr-auto hidden gap-1 md:flex">
+      {% url 'home' as home_url %}{% url 'gallery' as gallery_url %}{% url 'dashboard' as dashboard_url %}
+      <a href="{{ home_url }}" {% if page == 'home' %}aria-current="page"{% endif %} class="btn btn-ghost aria-[current]:bg-base-200">Home</a>
+      <a href="{{ gallery_url }}" {% if page == 'gallery' %}aria-current="page"{% endif %} class="btn btn-ghost aria-[current]:bg-base-200">Galerie</a>
+      <a href="{{ dashboard_url }}" {% if page == 'dashboard' %}aria-current="page"{% endif %} class="btn btn-ghost aria-[current]:bg-base-200">Dashboard</a>
+    </nav>
+
+    {% if reported_post_count %}
+    <a href="{% url 'gallery' %}?only_reported=on" class="btn btn-ghost" title="Gemeldete Beiträge prüfen">
+      {% icon "flag" "size-4" %}<span class="max-md:sr-only">Gemeldet</span>
+      <span class="badge badge-error badge-sm font-bold tabular-nums">{{ reported_post_count }}</span>
+    </a>
+    {% endif %}
+    <button type="button" data-upload-open class="btn btn-primary max-md:hidden">{% icon "plus" %} Hochladen</button>
+    <a href="{% url 'profile' %}" {% if page == 'profile' %}aria-current="page"{% endif %} class="ml-1 hidden size-11 items-center justify-center rounded-full bg-base-200 font-bold hover:bg-base-300 md:flex" aria-label="Profil von {{ user|display_name }}" title="Profil">{{ user|initials }}</a>
+    {% else %}
+    <a href="{% url 'login' %}" class="btn btn-ghost">{% icon "log-in" %} Anmelden</a>
+    {% endif %}
+  </div>
+</header>
+{% endwith %}

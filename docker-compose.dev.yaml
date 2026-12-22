@@ -1,0 +1,24 @@
+# Lokaler Dev-Server mit Demo-Daten, ohne MySQL, Nginx und LDAP:
+#
+#   docker compose -f docker-compose.dev.yaml up --build
+#
+# Danach http://localhost:8000 öffnen und z. B. als „maria.mayer“ mit Passwort „demo“ anmelden.
+name: photonest-dev
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: .dockerfile
+    environment:
+      DJANGO_DEBUG: "True"
+      ALLOWED_HOSTS: "*"
+      BRONZE_MEDAL_LIMIT: 3
+      SILVER_MEDAL_LIMIT: 10
+      GOLD_MEDAL_LIMIT: 25
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "python manage.py migrate -v 0 &&
+             python manage.py seed_demo &&
+             python manage.py runserver 0.0.0.0:8000"

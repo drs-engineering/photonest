@@ -1,474 +1,442 @@
-from django.shortcuts import render, redirect, get_object_or_404
+import os
+import tempfile
+import zipfile
+from datetime import UTC
+
+from auditlog.models import LogEntry
+from django.conf import settings as django_settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.models import User
-from django.views.decorators.http import require_POST
-from django.views.decorators.csrf import csrf_exempt
-from django.forms import formset_factory
-from django.http import JsonResponse, HttpResponse, FileResponse
-from django.utils.timezone import now
-from django.utils import timezone
-from datetime import datetime
-from django.db.models import Count, Q
-from .forms import PostForm, ReportForm, PostEditForm
-from .models import Post, Media, SchoolClass
-from .filters import PostFilter
-import magic
-import os
-import zipfile
-from io import BytesIO
-from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.conf import settings as django_settings
+from django.db import connection
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from django.utils.formats import date_format
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_GET, require_POST
 
-# Create your views here.
+from . import stats, thumbnails
+from .filters import PostFilter
+from .forms import ACCEPT, PostForm, ReportForm
+from .models import Media, Post, SchoolClass
+from .permissions import can_manage, is_moderator
+
+moderator_required = permission_required('photonest.favor_post', raise_exception=True)
+
+
+# ----------------------------------------------------------------------------
+# Hilfsfunktionen
+# ----------------------------------------------------------------------------
+
+def redirect_back(request, fallback='gallery', gone=None):
+    """Zurück zur Seite, von der die Aktion kam – aber nie zu fremden Hosts
+    und nie zur Detailseite eines Posts, den es nicht mehr gibt (`gone`)."""
+    target = request.POST.get('next', '')
+    is_safe = target.startswith('/') and url_has_allowed_host_and_scheme(
+        target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    )
+    if not is_safe or (gone and target.startswith(f'/posts/{gone}/')):
+        return redirect(fallback)
+    return redirect(target)
+
+
+def wants_json(request):
+    return request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+
+def upload_response(request, form, url):
+    """Antwort auf ein Upload-Formular, das per XHR (mit Fortschritt) gesendet wurde."""
+    if form.is_valid():
+        return JsonResponse({'redirect': url})
+    errors = [message for field_errors in form.errors.values() for message in field_errors]
+    return JsonResponse({'errors': errors}, status=400)
+
+
+def get_visible_post(request, post_id):
+    """Gemeldete Posts sehen bis zur Prüfung nur die Moderation und die Person selbst."""
+    post = get_object_or_404(Post.objects.for_display(request.user), pk=post_id)
+    if post.is_reported and not can_manage(request.user, post):
+        raise Http404
+    return post
+
+
+def paginate_gallery(request):
+    post_filter = PostFilter(
+        request.GET, queryset=Post.objects.for_display(request.user), request=request
+    )
+    # Eindeutige Reihenfolge, sonst tauchen Posts beim Nachladen doppelt oder gar nicht auf
+    ordering = post_filter.qs.query.order_by or ('-uploaded_at',)
+    posts = post_filter.qs.order_by(*ordering, '-pk')
+    paginator = Paginator(posts, django_settings.PAGINATION_LIMIT)
+    return post_filter, paginator.get_page(request.GET.get('page'))
+
+
+# ----------------------------------------------------------------------------
+# Seiten
+# ----------------------------------------------------------------------------
+
 @login_required
-def home(request):  
-    
+def home(request):
+    posts = Post.objects.visible().for_display(request.user)
     return render(request, 'photonest/sites/home.html', {
-        'newest_posts': Post.objects.filter(is_reported=False).order_by('-uploaded_at')[:3],
-        'top_posts': Post.objects.filter(is_reported=False).annotate(_like_count=Count('likes')).order_by('-_like_count')[:3],
-        'create_post_form': PostForm(),
-        'report_form': ReportForm(),
-        'create_post_url': 'home',
-        'timestamp': now().timestamp(),
-        'max_files': 15,
-        'pageprefix': 'home',
-        'reported_post_count': Post.objects.filter(is_reported=True).count(),
-        'show_alert': request.session.pop('show_alert', False),
-        'alert_message': request.session.pop('alert_message', ""),
-        'alert_icon': request.session.pop('alert_icon', ""),
-        'alert_type': request.session.pop('alert_type', ""),
+        'newest_posts': posts.order_by('-uploaded_at', '-pk')[:4],
+        'top_posts': posts.filter(_like_count__gt=0).order_by('-_like_count', '-uploaded_at')[:4],
     })
+
 
 @login_required
-def gallery(request):    
-    filter = PostFilter(request.GET, queryset=Post.objects.all().prefetch_related('media_files'), request=request)
-
-    if not request.GET.get('ordering'):
-        filter.form.initial['ordering'] = '-uploaded_at'
-
-    paginator = Paginator(filter.qs, django_settings.PAGINATION_LIMIT)
-    page_obj = paginator.get_page(request.GET.get("page", 1))
-
+def gallery(request):
+    post_filter, page_obj = paginate_gallery(request)
+    # Nur Felder, die es für diese Person gibt und die etwas einschränken
+    active = [
+        name for name in post_filter.form.fields
+        if name != 'ordering' and request.GET.get(name)
+    ]
     return render(request, 'photonest/sites/gallery.html', {
-        'filter': filter,
+        'form': post_filter.form,
         'page_obj': page_obj,
-        'form': PostForm(),
-        'create_post_url': 'gallery',
-        'create_post_form': PostForm(),
-        'report_form': ReportForm(),
-        'timestamp': now().timestamp(),
-        'max_files': 15,
-        'pageprefix': 'gallery',
-        'reported_post_count': Post.objects.filter(is_reported=True).count(),
-        'show_alert': request.session.pop('show_alert', False),
-        'alert_message': request.session.pop('alert_message', ""),
-        'alert_icon': request.session.pop('alert_icon', ""),
-        'alert_type': request.session.pop('alert_type', ""),
+        'active_filters': active,
+        # Die Suche ist immer sichtbar und zählt nicht zu den eingeklappten Filtern
+        'active_filter_count': len([name for name in active if name != 'q']),
     })
+
 
 @login_required
 def gallery_load_more(request):
-    page = request.GET.get("page", 1)
-
-    qs = Post.objects.all().prefetch_related('media_files')
-    filter = PostFilter(request.GET, queryset=qs, request=request)
-
-    paginator = Paginator(filter.qs, django_settings.PAGINATION_LIMIT)
-    page_obj = paginator.get_page(page)
-
-    html = render_to_string("photonest/elements/gallery_posts.html", {
-        "page_obj": page_obj
-    }, request=request)
-    
+    _, page_obj = paginate_gallery(request)
     return JsonResponse({
-        "html": html,
-        "has_next": page_obj.has_next(),
-        "next_page": page_obj.next_page_number() if page_obj.has_next() else None
+        'html': render_to_string(
+            'photonest/elements/post_cards.html', {'posts': page_obj}, request=request
+        ),
+        'next_page': page_obj.next_page_number() if page_obj.has_next() else None,
     })
 
+
 @login_required
-def dashboard(request): 
-    sort_field_user = request.GET.get('sort_user', '-likes_received')
-    valid_fields_user = ['username', 'uploads_count', 'likes_received', 'uses_count']
-    
-    if sort_field_user.lstrip('-') not in valid_fields_user:
-        sort_field_user = '-likes_received'
+def dashboard(request):
+    def sorting(param, fields, default):
+        value = request.GET.get(param, default)
+        return value if value.lstrip('-') in fields and not value.startswith('--') else default
 
-    users = User.objects.annotate(
-        uploads_count=Count('posts'),
-        likes_received=Count('posts__likes'),
-        uses_count=Count('posts', filter=Q(posts__is_used=True))).order_by(sort_field_user)
-    
-    sort_field_class = request.GET.get('sort_class', '-total_likes')
-    valid_fields_class = ['class_name', 'total_uploads', 'total_likes', 'total_uses']
-    
-    if sort_field_class.lstrip('-') not in valid_fields_class:
-        sort_field_class = '-total_likes'
-
-    current_date = now()
-    if current_date.month >= 9:
-        schuljahr_start = datetime(current_date.year, 9, 1)
-        schuljahr_ende = datetime(current_date.year + 1, 8, 31)
-    else:
-        schuljahr_start = datetime(current_date.year - 1, 9, 1)
-        schuljahr_ende = datetime(current_date.year, 8, 31)
-    schuljahr_start = timezone.make_aware(schuljahr_start)
-    schuljahr_ende = timezone.make_aware(schuljahr_ende)
-
-    classes = SchoolClass.objects.annotate(
-        total_uploads=Count(
-            'posts',
-            filter=Q(posts__uploaded_at__range=(schuljahr_start, schuljahr_ende)),
-            distinct=True
-        ),
-        total_likes=Count(
-            'posts__likes',
-            filter=Q(posts__uploaded_at__range=(schuljahr_start, schuljahr_ende)),
-            distinct=True
-        ),
-        total_uses=Count(
-            'posts',
-            filter=Q(posts__is_used=True) & Q(posts__uploaded_at__range=(schuljahr_start, schuljahr_ende)),
-            distinct=True
+    tab = 'classes' if request.GET.get('tab') == 'classes' else 'users'
+    context = {'tab': tab}
+    if tab == 'users':
+        sort = sorting(
+            'sort_user', ('username', 'uploads_count', 'likes_received', 'uses_count'),
+            '-likes_received',
         )
-    ).order_by(sort_field_class)
-    
-    
+        context['rows'] = stats.user_ranking().filter(uploads_count__gt=0).order_by(sort, 'username')
+    else:
+        sort = sorting(
+            'sort_class', ('class_name', 'total_uploads', 'total_likes', 'total_uses'),
+            '-total_likes',
+        )
+        context['rows'] = stats.class_ranking().order_by(sort, 'class_name')
+        context['school_year'] = stats.school_year()
+    context['sort'] = sort
+    # Ein Platz ergibt nur Sinn, wenn absteigend nach einer Kennzahl sortiert ist
+    context['is_ranking'] = sort.startswith('-') and sort not in ('-username', '-class_name')
+    return render(request, 'photonest/sites/dashboard.html', context)
 
-    return render(request, 'photonest/sites/dashboard.html', {
-        'users': users,
-        'classes': classes,
-        'current_sort_user': sort_field_user,
-        'current_sort_class': sort_field_class,
-        'timestamp': now().timestamp(),
-        'reported_post_count': Post.objects.filter(is_reported=True).count(),
-    })
 
 @login_required
-def profile(request):    
+def profile(request):
+    user = stats.user_ranking().get(pk=request.user.pk)
     return render(request, 'photonest/sites/profile.html', {
-        'timestamp': now().timestamp(),
-        'reported_post_count': Post.objects.filter(is_reported=True).count(),
+        'medals': stats.medal_progress(user),
+        'own_posts': Post.objects.for_display(request.user)
+        .filter(user=request.user).order_by('-uploaded_at', '-pk')[:4],
     })
 
+
 @login_required
-def settings(request):    
-    return render(request, 'photonest/sites/settings.html', {
-        'timestamp': now().timestamp(),
-        'reported_post_count': Post.objects.filter(is_reported=True).count(),
+def settings(request):
+    return render(request, 'photonest/sites/settings.html')
+
+
+# ----------------------------------------------------------------------------
+# Posts
+# ----------------------------------------------------------------------------
+
+@login_required
+def view_post(request, post_id):
+    return render(request, 'photonest/sites/view_post.html', {
+        'post': get_visible_post(request, post_id),
     })
+
+
+@login_required
+def post_detail(request, post_id):
+    """Nur der Inhalt der Detailansicht – wird in den Dialog der Galerie geladen."""
+    return render(request, 'photonest/elements/post_detail.html', {
+        'post': get_visible_post(request, post_id),
+        'in_dialog': True,
+    })
+
+
+@login_required
+def upload_form(request):
+    """Upload-Formular; wird erst beim Öffnen des Dialogs geladen."""
+    return render(request, 'photonest/elements/upload_form.html', {
+        'form': PostForm(), 'accept': ACCEPT,
+    })
+
 
 @login_required
 @require_POST
 def create_post(request):
     form = PostForm(request.POST, request.FILES)
     if form.is_valid():
-        print("valid")
-        post = form.save(commit=False)
-        post.user = request.user
-        post.save()
-        
-        for file in request.FILES.getlist('media_files'):
-            mime = magic.Magic(mime=True)
-            content_type = mime.from_buffer(file.read(1024))
-            file.seek(0)
-            
-            media_type = 'photo' if content_type.startswith('image/') else 'video'
-            
-            media = Media.objects.create(
-                media_file=file,
-                media_type='photo' if content_type.startswith('image/') else 'video'
-            )
-            post.media_files.add(media) 
-        request.session['show_alert'] = True
-        request.session['alert_message'] = "Post wurde erstellt!"
-        request.session['alert_icon'] = "check"
-        request.session['alert_type'] = "success"
-    else:
-        request.session['show_alert'] = True
-        request.session['alert_message'] = "Hochladen Fehlgeschlagen"
-        request.session['alert_icon'] = "xmark"
-        request.session['alert_type'] = "error"
-    return redirect(request.POST.get('next', 'home'))
+        form.save(user=request.user)
+        messages.success(request, 'Dein Beitrag ist online.')
+    elif not wants_json(request):
+        messages.error(request, 'Hochladen fehlgeschlagen. Bitte prüfe deine Angaben.')
+
+    response = redirect_back(request, fallback='home')
+    return upload_response(request, form, response.url) if wants_json(request) else response
+
+
+@login_required
+def edit_post(request, post_id):
+    post = get_visible_post(request, post_id)
+    if not can_manage(request.user, post):
+        raise PermissionDenied
+
+    form = PostForm(request.POST or None, request.FILES or None, instance=post)
+    if request.method == 'POST':
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Deine Änderungen sind gespeichert.')
+        if wants_json(request):
+            return upload_response(request, form, reverse('view_post', args=[post.pk]))
+        if form.is_valid():
+            return redirect('view_post', post_id=post.pk)
+
+    return render(request, 'photonest/sites/edit_post.html', {
+        'form': form, 'post': post, 'accept': ACCEPT,
+    })
+
 
 @login_required
 @require_POST
-@csrf_exempt 
-def like_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    user = request.user
-    
-    if user == post.user:
-        return JsonResponse({
-        'status': 'unliked',
-        'like_count': post.likes.count()
-    })
-
-    if post.likes.filter(id=user.id).exists():
-        post.likes.remove(user)
-        status = 'unliked'
-    else:
-        post.likes.add(user)
-        status = 'liked'
-    
-    return JsonResponse({
-        'status': status,
-        'like_count': post.likes.count()
-    })
-
-@login_required
-@require_POST
-@csrf_exempt
-@permission_required('photonest.favor_post')
-def favor_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    user = request.user
-    
-    if post.favorites.filter(id=user.id).exists():
-        post.favorites.remove(user)
-        status = 'false'
-    else:
-        post.favorites.add(user)
-        status = 'true'
-    
-    return JsonResponse({
-        'favored': status,
-    })
-
-@login_required
 def delete_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    
-    if request.user == post.user or request.user.is_superuser or request.user.has_perm('favor_post'):
-        post.delete()
+    post = get_object_or_404(Post, pk=post_id)
+    if not can_manage(request.user, post):
+        raise PermissionDenied
+    post.delete()
+    messages.success(request, 'Der Beitrag wurde gelöscht.')
+    return redirect_back(request, gone=post_id)
 
-        request.session['show_alert'] = True
-        request.session['alert_message'] = "Post wurde gelöscht!"
-        request.session['alert_icon'] = "trash"
-        request.session['alert_type'] = "error"
-    else:
-        request.session['show_alert'] = True
-        request.session['alert_message'] = "Löschen Fehlgeschlagen!"
-        request.session['alert_icon'] = "xmark"
-        request.session['alert_type'] = "error"
 
-    return redirect(request.POST.get('next', 'home'))
+@login_required
+@require_POST
+def like_post(request, post_id):
+    post = get_object_or_404(Post, pk=post_id)
+    liked = False
+    if request.user != post.user:
+        liked = not post.likes.filter(pk=request.user.pk).exists()
+        post.likes.add(request.user) if liked else post.likes.remove(request.user)
+    return JsonResponse({'active': liked, 'count': post.likes.count()})
+
+
+@login_required
+@moderator_required
+@require_POST
+def favor_post(request, post_id):
+    post = get_object_or_404(Post, pk=post_id)
+    favored = not post.favorites.filter(pk=request.user.pk).exists()
+    post.favorites.add(request.user) if favored else post.favorites.remove(request.user)
+    return JsonResponse({'active': favored})
+
 
 @login_required
 @require_POST
 def report_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    form = ReportForm(request.POST, request.FILES)
+    post = get_object_or_404(Post, pk=post_id)
+    form = ReportForm(request.POST)
     if form.is_valid():
         reason = form.cleaned_data['reason']
-        reason += f" (Foto/Video Nr. {request.POST.get('page_number', 'undefined')})"
+        number = request.POST.get('media_number', '')
+        if number.isdecimal() and 0 < int(number) <= post.media_count:
+            reason += f' (Foto/Video Nr. {int(number)})'
         post.report(user=request.user, reported_for=reason)
-
-        request.session['show_alert'] = True
-        request.session['alert_message'] = "Post wurde gemeldet!"
-        request.session['alert_icon'] = "flag"
-        request.session['alert_type'] = "warning"
+        messages.success(
+            request, 'Danke für deine Meldung. Der Beitrag ist ausgeblendet, bis er geprüft wurde.'
+        )
     else:
-        request.session['show_alert'] = True
-        request.session['alert_message'] = "Melden Fehlgeschlagen!"
-        request.session['alert_icon'] = "xmark"
-        request.session['alert_type'] = "error"
-    return redirect(request.POST.get('next', 'home'))
+        messages.error(request, 'Melden fehlgeschlagen. Bitte gib eine Begründung an.')
+    return redirect_back(request, gone=post_id)
 
 
 @login_required
-@permission_required('photonest.favor_post')
+@moderator_required
+@require_POST
 def release_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
+    post = get_object_or_404(Post, pk=post_id)
+    if post.is_reported:
+        post.release()
+        messages.success(request, 'Der Beitrag ist wieder für alle sichtbar.')
+    return redirect_back(request)
 
-    if(post.is_reported == False):
-        return redirect('/gallery?only_reported=on')
-
-    post.release()
-
-    request.session['show_alert'] = True
-    request.session['alert_message'] = "Post wurde wieder freigegeben!"
-    request.session['alert_icon'] = "check"
-    request.session['alert_type'] = "success"
-
-    if(Post.objects.filter(is_reported=True).count() > 0): 
-        return redirect('/gallery?only_reported=on')
-    else:
-        return redirect('/gallery')
 
 @login_required
-@permission_required('photonest.favor_post')
+@moderator_required
+@require_POST
 def duplicate_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    post.duplicate()
+    copy = get_object_or_404(Post, pk=post_id).duplicate()
+    messages.success(request, 'Der Beitrag wurde dupliziert. Das ist die Kopie.')
+    return redirect('view_post', post_id=copy.pk)
 
-    request.session['show_alert'] = True
-    request.session['alert_message'] = "Post wurde dupliziert!"
-    request.session['alert_icon'] = "check"
-    request.session['alert_type'] = "success"
 
-    return redirect('/gallery')
+FIELD_LABELS = {
+    'user': 'Person', 'school_class': 'Klasse', 'description': 'Beschreibung',
+    'uploaded_at': 'Hochgeladen am', 'is_used': 'Verwendet', 'used_in': 'Verwendet in',
+    'used_at': 'Verwendet am', 'used_from': 'Verwendet von', 'is_reported': 'Gemeldet',
+    'reported_from': 'Gemeldet von', 'reported_at': 'Gemeldet am',
+    'reported_for': 'Meldegrund', 'media_files': 'Medien', 'id': 'ID',
+}
+
 
 @login_required
-@permission_required('photonest.favor_post')
+@moderator_required
 def post_versions(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    content_type = ContentType.objects.get_for_model(Post)
-    versions = LogEntry.objects.filter(
-        content_type=content_type,
-        object_id=post.id
-    ).order_by('-timestamp')
+    post = get_object_or_404(Post.objects.select_related('user'), pk=post_id)
+    versions = list(
+        LogEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(Post), object_id=post.pk
+        ).select_related('actor').order_by('-timestamp')
+    )
 
-    def resolve_value(field, value):
-        if value in [None, "", "null"]:
-            return "-"
-        try:
-            if field == "user":
-                user = User.objects.get(pk=value)
-                return user.get_full_name() or user.username
-            elif field == "school_class":
-                return str(SchoolClass.objects.get(pk=value))
-        except Exception:
-            return value
-        return value
+    names = {
+        'user': {str(u.pk): u.get_full_name() or u.username for u in User.objects.all()},
+        'school_class': {str(c.pk): c.class_name for c in SchoolClass.objects.all()},
+    }
+    plain_values = {'None': '', 'True': 'Ja', 'False': 'Nein'}
+
+    def readable(field, value):
+        value = str(value)
+        if field in names:
+            return names[field].get(value, plain_values.get(value, value))
+        if field.endswith('_at') and (moment := parse_datetime(value)):
+            # Auditlog speichert Zeitpunkte als UTC ohne Zeitzone
+            if timezone.is_naive(moment):
+                moment = moment.replace(tzinfo=UTC)
+            return date_format(timezone.localtime(moment), 'j. F Y, H:i') + ' Uhr'
+        return plain_values.get(value, value)
 
     for version in versions:
-        resolved_changes = {}
+        version.changed_fields = []
         for field, change in version.changes_dict.items():
-            if isinstance(change, (list, tuple)) and len(change) == 2:
-                old, new = change
-                resolved_changes[field] = (
-                    resolve_value(field, old),
-                    resolve_value(field, new)
-                )
+            row = {'label': FIELD_LABELS.get(field, field)}
+            if isinstance(change, dict):  # Many-to-many: hinzugefügte/entfernte Objekte
+                objects = ', '.join(str(o) for o in change.get('objects', []))
+                row['old' if change.get('operation') == 'delete' else 'new'] = objects
             else:
-                resolved_changes[field] = change
-        version.changes = resolved_changes
+                row['old'], row['new'] = (readable(field, value) for value in change)
+            version.changed_fields.append(row)
 
     return render(request, 'photonest/sites/view_post_versions.html', {
-        'post': post,
-        'versions': versions,
-        'timestamp': now().timestamp(),
-        'reported_post_count': Post.objects.filter(is_reported=True).count(),
-        'show_alert': request.session.pop('show_alert', False),
-        'alert_message': request.session.pop('alert_message', ""),
-        'alert_icon': request.session.pop('alert_icon', ""),
-        'alert_type': request.session.pop('alert_type', ""),
+        'post': post, 'versions': versions,
     })
 
-@login_required
-def edit_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
 
-    if request.user != post.user and not request.user.is_superuser:
-        return redirect('view_post', post_id=post.id)
-    
-    if request.method == 'POST':
-        form = PostEditForm(
-            request.POST, 
-            request.FILES, 
-            instance=post, 
-            user=request.user
-        )
-        if form.is_valid():
-            form.save()
-            request.session['show_alert'] = True
-            request.session['alert_message'] = "Post wurde bearbeitet!"
-            request.session['alert_icon'] = "check"
-            request.session['alert_type'] = "success"
-            return redirect('view_post', post_id=post.id)
-        else:
-            request.session['show_alert'] = True
-            request.session['alert_message'] = "Post bearbeiten fehlgeschlagen!"
-            request.session['alert_icon'] = "error"
-            request.session['alert_type'] = "xmark"
-    else:
-        form = PostEditForm(instance=post, user=request.user)
-
-    max_new_files = 5 - post.media_files.count()
-    
-    return render(request, 'photonest/sites/edit_post.html', {
-        'form': form,
-        'post': post,
-        'max_new_files': max_new_files,
-        'timestamp': now().timestamp(),
-        'reported_post_count': Post.objects.filter(is_reported=True).count(),
-        'show_alert': request.session.pop('show_alert', False),
-        'alert_message': request.session.pop('alert_message', ""),
-        'alert_icon': request.session.pop('alert_icon', ""),
-        'alert_type': request.session.pop('alert_type', ""),
-    })
+# ----------------------------------------------------------------------------
+# Medien
+# ----------------------------------------------------------------------------
 
 @login_required
-def view_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    return render(request, 'photonest/sites/view_post_detail.html', {
-        'post': post,
-        'timestamp': now().timestamp(),
-        'report_form': ReportForm(),
-        'reported_post_count': Post.objects.filter(is_reported=True).count(),
-        'pageprefix': 'detail',
-        'show_alert': request.session.pop('show_alert', False),
-        'alert_message': request.session.pop('alert_message', ""),
-        'alert_icon': request.session.pop('alert_icon', ""),
-        'alert_type': request.session.pop('alert_type', ""),
-    })
+@require_GET
+def media_thumbnail(request, media_id, size):
+    if size not in thumbnails.SIZES:
+        raise Http404
+    media = get_object_or_404(Media, pk=media_id, media_type='photo')
+    return redirect(thumbnails.create_thumbnail(media, size))
+
 
 @login_required
+@moderator_required
 def download_all_post_media(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    media_files = post.media_files.all()
+    post = get_object_or_404(Post.objects.select_related('user', 'school_class'), pk=post_id)
+    media_files = list(post.media_files.all())
+    date_format = '%d.%m.%Y %H:%M'
+    as_of = f"(Stand: {timezone.localtime().strftime(date_format)})"
 
-    info_text = f"Post ID: {post.id}\n"
-    info_text += f"User: {post.user.username}\n"
-    info_text += f"Beschreibung: {post.description}\n"
-    info_text += f"Anzahl Medien: {media_files.count()}\n"
-    info_text += f"Klasse: {post.school_class.class_name}\n"
-    info_text += f"Erstellt am: {post.uploaded_at.strftime('%d.%m.%Y %H:%M')}\n"
-    info_text += f"Likes: {post.likes.count()} (Stand: {timezone.now().strftime('%d.%m.%Y %H:%M')}\n"
-    info_text += f"Favoriten: {post.favorites.count()} (Stand: {timezone.now().strftime('%d.%m.%Y %H:%M')}\n"
+    # Ab 20 MB auf die Platte statt in den Arbeitsspeicher
+    archive = tempfile.SpooledTemporaryFile(max_size=20 * 1024 * 1024)
+    missing = 0
+    # Fotos und Videos sind schon komprimiert, erneutes Packen kostet nur Zeit
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_STORED) as zipf:
+        for number, media in enumerate(media_files, 1):
+            path = media.media_file.path
+            if os.path.exists(path):
+                # Nummer voranstellen: gleiche Dateinamen würden sich sonst überschreiben
+                zipf.write(path, f'{number:02d}_{os.path.basename(path)}')
+            else:
+                missing += 1
+        info = [
+            f'Post ID: {post.pk}',
+            f'User: {post.user.username}',
+            f'Beschreibung: {post.description}',
+            f'Anzahl Medien: {len(media_files)}',
+            f'Klasse: {post.school_class.class_name}',
+            f'Erstellt am: {timezone.localtime(post.uploaded_at).strftime(date_format)}',
+            f'Likes: {post.likes.count()} {as_of}',
+            f'Favoriten: {post.favorites.count()} {as_of}',
+        ]
+        if missing:
+            info.append(f'Achtung: {missing} Datei(en) fehlen auf dem Server.')
+        zipf.writestr('info.txt', '\n'.join(info) + '\n')
 
-    zip_buffer = BytesIO()
-    with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zipf:
-        for media in media_files:
-            file_path = media.media_file.path
-            zipf.write(file_path, os.path.basename(file_path))
-        
-        zipf.writestr('info.txt', info_text)
+    archive.seek(0)
+    post.mark_as_used(used_in='download', used_from=request.user)
+    return FileResponse(archive, as_attachment=True, filename=f'post_{post_id}_media.zip')
 
-    zip_buffer.seek(0)
-    response = HttpResponse(zip_buffer, content_type='application/zip')
-    response['Content-Disposition'] = f'attachment; filename="post_{post_id}_media.zip"'
-
-    post.mark_as_used(used_in="download", used_from=request.user)
-    return response
 
 @login_required
+@moderator_required
 def download_single_media(request, media_id):
-    media = get_object_or_404(Media, id=media_id)
-    file_path = media.media_file.path
+    media = get_object_or_404(Media, pk=media_id)
+    try:
+        file = open(media.media_file.path, 'rb')
+    except FileNotFoundError:
+        raise Http404('Die Datei fehlt auf dem Server.')
 
-    related_posts = media.posts.all()
-    for post in related_posts:
-        post.mark_as_used(used_in="download", used_from=request.user)
-    return FileResponse(open(file_path, 'rb'), as_attachment=True)
+    for post in media.posts.all():
+        post.mark_as_used(used_in='download', used_from=request.user)
+    return FileResponse(file, as_attachment=True)
+
 
 @login_required
+@require_POST
 def delete_media(request, media_id):
-    media = get_object_or_404(Media, id=media_id)
-    if request.user == media.posts.first().user or request.user.is_superuser:
-        post = media.posts.first()
+    media = get_object_or_404(Media, pk=media_id)
+    post = media.posts.select_related('user').first()
+    if post is None or not can_manage(request.user, post):
+        raise PermissionDenied
 
-        if media.posts.count() == 1:
-            media.media_file.delete(save=False)
+    if post.media_count > 1:
         media.delete()
+        messages.success(request, 'Das Medium wurde entfernt.')
+    else:
+        messages.error(
+            request, 'Das letzte Medium kann nicht entfernt werden. Lösche stattdessen den Beitrag.'
+        )
+    return redirect('edit_post', post_id=post.pk)
 
-    next_url = request.POST.get('next', '')
-    if next_url:
-        return redirect(next_url)
-    elif post:
-        return redirect('edit_post', post_id=post.id)
-    return redirect('gallery')
+
+# ----------------------------------------------------------------------------
+# Betrieb
+# ----------------------------------------------------------------------------
+
+def healthz(request):
+    """Für den Healthcheck in docker-compose: läuft die App und antwortet die DB?"""
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT 1')
+    return HttpResponse('ok', content_type='text/plain')
