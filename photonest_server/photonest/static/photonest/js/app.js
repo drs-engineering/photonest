@@ -243,6 +243,74 @@
     if (messages.length) box.scrollIntoView({ block: 'nearest' });
   }
 
+  // Kleine Stücke passen durch jeden Webserver und Proxy. Muss zu uploads.py passen.
+  const CHUNK_BYTES = 5 * 1024 * 1024;
+  const RETRY_SECONDS = [1, 3, 8, 15, 30];
+  const STALLED_MS = 60000;
+  const SESSION_EXPIRED = 'Deine Sitzung ist abgelaufen. Lade die Seite neu und melde dich wieder an.';
+
+  class UploadFailed extends Error {
+    constructor(messages, status) { super(messages[0]); this.messages = messages; this.status = status; }
+  }
+
+  /** POST mit Fortschritt (kann fetch nicht). Liefert das JSON der App oder wirft einen Fehler. */
+  function post(url, body, onProgress = () => {}) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      let stalled;
+      const alive = () => { clearTimeout(stalled); stalled = setTimeout(() => xhr.abort(), STALLED_MS); };
+      const offline = () => { clearTimeout(stalled); reject(new Error('Verbindung unterbrochen')); };
+
+      xhr.open('POST', url);
+      xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+      xhr.setRequestHeader('X-CSRFToken', $('meta[name="csrf-token"]')?.content ?? '');
+      if (body instanceof Blob) xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.addEventListener('progress', (event) => { alive(); onProgress(event.loaded); });
+      xhr.addEventListener('error', offline);
+      xhr.addEventListener('abort', offline);
+      xhr.addEventListener('load', () => {
+        clearTimeout(stalled);
+        let data = null;
+        try { data = JSON.parse(xhr.responseText); } catch { /* keine Antwort der App, z. B. von Nginx */ }
+        if (data && xhr.status === 200) resolve(data);
+        else if (data?.errors) reject(new UploadFailed(data.errors, xhr.status));
+        else if (xhr.status === 403 || xhr.status === 200) reject(new UploadFailed([SESSION_EXPIRED], xhr.status));
+        else if (xhr.status === 413) reject(new UploadFailed(['Der Webserver nimmt die Datei nicht an. Bitte gib deiner Lehrkraft Bescheid.'], 413));
+        else reject(new Error(`HTTP ${xhr.status}`)); // z. B. 502, während die App neu startet
+      });
+      alive();
+      xhr.send(body);
+    });
+  }
+
+  /** Überträgt eine Datei Stück für Stück. `state` merkt sich den Stand für einen neuen Versuch. */
+  async function uploadFile(url, file, state, onProgress, onRetry) {
+    let failures = 0;
+    while (state.done < file.size) {
+      const chunk = new Blob([file.slice(state.done, state.done + CHUNK_BYTES)]);
+      try {
+        const { size } = await post(
+          `${url}?id=${state.id}&offset=${state.done}`, chunk, (loaded) => onProgress(state.done + Math.min(loaded, chunk.size)),
+        );
+        state.done = size;
+        failures = 0;
+        onProgress(state.done);
+      } catch (error) {
+        if (error.status === 409 && !state.restarted) {
+          Object.assign(state, { done: 0, restarted: true }); // der Server hat den Anfang schon aufgeräumt
+        } else if (error instanceof UploadFailed) throw error;
+        if (failures >= RETRY_SECONDS.length) throw error;
+        onRetry();
+        await new Promise((resolve) => { setTimeout(resolve, RETRY_SECONDS[failures] * 1000); });
+        failures += 1;
+      }
+    }
+  }
+
+  const newUploadId = () => Array.from(
+    crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0'),
+  ).join('');
+
   /** Dateiauswahl mit Vorschau. Gibt eine Funktion zurück, die die Dateien liefert. */
   function initUploader(root, onProblem) {
     const input = $('[data-uploader-input]', root);
@@ -269,8 +337,10 @@
           problems.push(`„${file.name}“ wird nicht unterstützt. Erlaubt sind JPG, PNG, WebP, MP4, MOV und WebM.`);
         } else if (files.length >= max) {
           problems.push(`Du kannst höchstens ${max} Dateien auswählen. „${file.name}“ wurde nicht übernommen.`);
+        } else if (!file.size) {
+          problems.push(`„${file.name}“ ist leer.`);
         } else if (files.reduce((sum, f) => sum + f.size, file.size) > maxBytes) {
-          problems.push(`„${file.name}“ ist zu groß. Zusammen sind höchstens ${root.dataset.maxMb} MB möglich.`);
+          problems.push(`„${file.name}“ ist zu groß. Zusammen sind höchstens ${root.dataset.maxLabel} möglich.`);
         } else {
           files.push(file);
           previews.append(createPreview(file));
@@ -352,49 +422,58 @@
       else removeEventListener('beforeunload', warnBeforeUnload);
     };
 
-    const fail = (messages) => { setUploading(false); showFormErrors(form, messages); };
+    const uploadUrl = $('[data-uploader]', form).dataset.uploadUrl;
+    const states = new Map(); // Datei -> { id, done }
 
-    form.addEventListener('submit', (event) => {
+    const showProgress = (loaded, total, text) => {
+      const percent = total ? Math.floor((loaded / total) * 100) : 100;
+      $('progress', progress).value = percent;
+      $('[data-progress-percent]', progress).textContent = `${percent} %`;
+      $('[data-progress-text]', progress).textContent = text;
+    };
+
+    const publish = async () => {
+      const files = getFiles();
+      const total = files.reduce((sum, file) => sum + file.size, 0);
+      let before = 0;
+      for (const file of files) {
+        if (!states.has(file)) states.set(file, { id: newUploadId(), done: 0 });
+        const state = states.get(file);
+        const label = files.length > 1 ? `Datei ${files.indexOf(file) + 1} von ${files.length}` : 'Wird hochgeladen';
+        const update = (done, text = label) => showProgress(before + done, total, text);
+        update(state.done);
+        await uploadFile(uploadUrl, file, state, update, () => update(state.done, 'Verbindung unterbrochen, neuer Versuch …'));
+        before += file.size;
+      }
+      showProgress(total, total, 'Wird gespeichert');
+      const data = new FormData(form);
+      data.delete('media_files');
+      files.forEach((file) => data.append('uploads', JSON.stringify({ id: states.get(file).id, name: file.name, size: file.size })));
+      return post(form.action, data);
+    };
+
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if ('uploading' in form.dataset) return;
       if (needsFile && !getFiles().length) {
         return showFormErrors(form, ['Bitte wähle mindestens ein Foto oder Video aus.']);
       }
       showFormErrors(form, []);
-
-      // XMLHttpRequest statt fetch: nur damit lässt sich der Upload-Fortschritt messen
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', form.action);
-      xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-      xhr.upload.addEventListener('progress', (e) => {
-        if (!e.lengthComputable) return;
-        const percent = Math.round((e.loaded / e.total) * 100);
-        $('progress', progress).value = percent;
-        $('[data-progress-percent]', progress).textContent = `${percent} %`;
-        $('[data-progress-text]', progress).textContent = percent < 100 ? 'Wird hochgeladen' : 'Wird gespeichert';
-      });
-      xhr.addEventListener('load', () => {
-        let data = null;
-        try { data = JSON.parse(xhr.responseText); } catch { /* keine Antwort der App, z. B. von Nginx */ }
-        if (data?.redirect) {
-          removeEventListener('beforeunload', warnBeforeUnload);
-          location.assign(data.redirect);
-        } else if (data?.errors) {
-          fail(data.errors);
-        } else if (xhr.status === 413) {
-          fail(['Die Dateien sind zusammen zu groß für den Server. Bitte teile sie auf mehrere Beiträge auf.']);
-        } else if (xhr.status === 403 || xhr.status === 200) {
-          fail(['Deine Sitzung ist abgelaufen. Lade die Seite neu und melde dich wieder an.']);
-        } else {
-          fail(['Beim Speichern ist ein Fehler aufgetreten. Bitte versuche es noch einmal.']);
-        }
-      });
-      xhr.addEventListener('error', () => {
-        fail(['Die Verbindung wurde unterbrochen. Deine Auswahl ist noch da, versuche es noch einmal.']);
-      });
-      const data = new FormData(form);
       setUploading(true);
-      xhr.send(data);
+      // Ein gesperrtes Handy würde den Upload anhalten
+      const wakeLock = await navigator.wakeLock?.request('screen').catch(() => null);
+      try {
+        const { redirect } = await publish();
+        removeEventListener('beforeunload', warnBeforeUnload);
+        location.assign(redirect);
+      } catch (error) {
+        setUploading(false);
+        showFormErrors(form, error.messages ?? [
+          'Die Verbindung wurde unterbrochen. Tippe noch einmal auf den Knopf, dann geht es an derselben Stelle weiter.',
+        ]);
+      } finally {
+        wakeLock?.release();
+      }
     });
   }
 

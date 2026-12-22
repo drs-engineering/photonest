@@ -4,12 +4,12 @@
   <ul class="space-y-1">{% for field in form %}{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}{% endfor %}</ul>
 </div>
 
-<div data-uploader data-max="{{ form.remaining_media }}" data-max-mb="{{ max_upload_mb }}">
+<div data-uploader data-max="{{ form.remaining_media }}" data-max-mb="{{ max_upload_mb }}" data-max-label="{{ max_upload_label }}" data-upload-url="{% url 'upload_chunk' %}">
   <label class="flex cursor-pointer flex-col items-center gap-1 rounded-box border-2 border-dashed border-base-content/30 px-4 py-7 text-center transition hover:border-base-content/60 hover:bg-base-200 has-focus-visible:border-base-content data-dragging:border-primary data-dragging:bg-primary/15" data-dropzone>
     <input type="file" name="media_files" multiple accept="{{ accept }}" class="sr-only" data-uploader-input>
     {% icon "image-plus" "size-9" %}
     <span class="mt-1 text-lg font-bold">{% if form.existing_media %}Weitere Fotos und Videos hinzufügen{% else %}Fotos und Videos auswählen{% endif %}</span>
-    <span class="muted text-sm"><span class="max-md:hidden">Oder einfach hierher ziehen. </span>Höchstens {{ form.remaining_media }} Dateien, zusammen {{ max_upload_mb }} MB.</span>
+    <span class="muted text-sm"><span class="max-md:hidden">Oder einfach hierher ziehen. </span>Höchstens {{ form.remaining_media }} Dateien, zusammen {{ max_upload_label }}.</span>
   </label>
   <ul data-previews class="mt-3 grid grid-cols-4 gap-2 empty:hidden sm:grid-cols-5"></ul>
   <template data-preview-template>

@@ -282,6 +282,7 @@ SILVER_MEDAL_LIMIT = int(os.getenv('SILVER_MEDAL_LIMIT', "25"))
 GOLD_MEDAL_LIMIT = int(os.getenv('GOLD_MEDAL_LIMIT', "50"))
 PAGINATION_LIMIT = int(os.getenv('PAGINATION_LIMIT', "24"))
 
-# Upload-Grenzen. MAX_UPLOAD_MB muss zu client_max_body_size in nginx.conf passen.
+# Upload-Grenzen pro Beitrag. Die Dateien kommen in Stücken von 5 MB (photonest/uploads.py),
+# client_max_body_size in nginx.conf muss deshalb nicht mitwachsen.
 MAX_MEDIA_PER_POST = int(os.getenv('MAX_MEDIA_PER_POST', '15'))
-MAX_UPLOAD_MB = int(os.getenv('MAX_UPLOAD_MB', '200'))
+MAX_UPLOAD_MB = int(os.getenv('MAX_UPLOAD_MB', '2000'))

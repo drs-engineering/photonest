@@ -19,13 +19,14 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.cache import patch_cache_control
+from django.utils.datastructures import MultiValueDict
 from django.utils.dateparse import parse_datetime
 from django.utils.formats import date_format
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST, require_safe
 from django.views.static import serve
 
-from . import stats, thumbnails
+from . import stats, thumbnails, uploads
 from .filters import PostFilter
 from .forms import ACCEPT, PostForm, ReportForm
 from .models import Media, Post, SchoolClass
@@ -60,6 +61,15 @@ def upload_response(request, form, url):
         return JsonResponse({'redirect': url})
     errors = [message for field_errors in form.errors.values() for message in field_errors]
     return JsonResponse({'errors': errors}, status=400)
+
+
+def uploaded_files(request):
+    """Dateien aus dem Upload in Stücken oder, ohne JavaScript, direkt aus dem Formular."""
+    if 'uploads' not in request.POST:
+        return request.FILES
+    return MultiValueDict({
+        'media_files': uploads.collect(request.user, request.POST.getlist('uploads')),
+    })
 
 
 def get_visible_post(request, post_id):
@@ -194,8 +204,23 @@ def upload_form(request):
 
 @login_required
 @require_POST
+@uploads.json_upload_errors
+def upload_chunk(request):
+    """Ein Stück einer Datei, roh im Body. Erst create_post oder edit_post macht daraus Medien."""
+    try:
+        offset = int(request.GET.get('offset', ''))
+        length = int(request.META.get('CONTENT_LENGTH') or 0)
+    except ValueError:
+        raise uploads.UploadError('Ungültiger Upload.') from None
+    size = uploads.write_chunk(request.user, request.GET.get('id'), offset, length, request)
+    return JsonResponse({'size': size})
+
+
+@login_required
+@require_POST
+@uploads.json_upload_errors
 def create_post(request):
-    form = PostForm(request.POST, request.FILES)
+    form = PostForm(request.POST, uploaded_files(request))
     if form.is_valid():
         form.save(user=request.user)
         messages.success(request, 'Dein Beitrag ist online.')
@@ -207,12 +232,13 @@ def create_post(request):
 
 
 @login_required
+@uploads.json_upload_errors
 def edit_post(request, post_id):
     post = get_visible_post(request, post_id)
     if not can_manage(request.user, post):
         raise PermissionDenied
 
-    form = PostForm(request.POST or None, request.FILES or None, instance=post)
+    form = PostForm(request.POST or None, uploaded_files(request) or None, instance=post)
     if request.method == 'POST':
         if form.is_valid():
             form.save()

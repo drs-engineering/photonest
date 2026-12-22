@@ -7,6 +7,7 @@ from django.db import transaction
 from django.db.models import Max
 
 from .models import Media, Post
+from .uploads import max_bytes, size_label
 
 PHOTO_EXTENSIONS = ('jpg', 'jpeg', 'png', 'webp')
 VIDEO_EXTENSIONS = ('mp4', 'm4v', 'mov', 'webm')
@@ -100,6 +101,10 @@ class PostForm(forms.ModelForm):
             raise forms.ValidationError(
                 f'Ein Post kann höchstens {settings.MAX_MEDIA_PER_POST} Medien enthalten. '
                 f'Du kannst noch {self.remaining_media} hinzufügen, ausgewählt sind {len(files)}.'
+            )
+        if sum(file.size for file, _ in files) > max_bytes():
+            raise forms.ValidationError(
+                f'Zusammen sind höchstens {size_label(settings.MAX_UPLOAD_MB)} pro Beitrag möglich.'
             )
         return files
 
