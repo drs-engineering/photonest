@@ -10,8 +10,10 @@
 /* dark: folgt dem in den Einstellungen gewählten Theme, nicht nur dem System */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
+/* Kein "prefersdark": Damit würde ein dunkles Gerät die Auswahl „Hell“ überstimmen.
+   Welches Theme gilt, legt das Skript in base.html über data-theme fest. */
 @plugin "daisyui" {
-  themes: light --default, dark --prefersdark;
+  themes: light --default, dark;
 }
 
 @plugin "daisyui/theme" {
@@ -50,7 +52,6 @@
 
 @plugin "daisyui/theme" {
   name: "dark";
-  prefersdark: true;
   color-scheme: "dark";
   --color-base-100: oklch(20% 0.004 70);
   --color-base-200: oklch(25% 0.005 70);

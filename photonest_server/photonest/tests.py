@@ -1,9 +1,12 @@
 import io
+import json
+import os
 import re
 import tempfile
 import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth.models import Permission, User
@@ -14,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from . import stats
+from . import stats, uploads
 from .models import Media, Post, SchoolClass
 from .templatetags.photonest_tags import contrast_color
 
@@ -90,6 +93,11 @@ class PageTests(PhotonestTestCase):
                 with self.subTest(user=user.username, url=url):
                     self.assertEqual(self.client.get(url).status_code, 200)
 
+    def test_arrows_only_with_several_media(self):
+        for count in (1, 2):
+            response = self.client.get(reverse('post_detail', args=[self.make_post(media=count).pk]))
+            self.assertEqual('data-carousel-next' in response.content.decode(), count > 1)
+
     def test_login_required(self):
         self.client.logout()
         for url in ('/', '/gallery', '/dashboard', '/profile', '/posts/upload-form/'):
@@ -113,6 +121,10 @@ class PageTests(PhotonestTestCase):
         )}
         self.assertTrue(used)
         self.assertEqual(used - available, set())
+
+    def test_device_setting_does_not_override_the_chosen_theme(self):
+        css = Path(settings.BASE_DIR, 'theme/static_src/src/styles.css').read_text()
+        self.assertNotRegex(css, r'--prefersdark|prefersdark:\s*true')
 
     def test_medal_images_exist(self):
         for medal in stats.medal_progress(stats.user_ranking().get(pk=self.student.pk)):
@@ -182,6 +194,123 @@ class UploadTests(PhotonestTestCase):
         for target in ('https://evil.example/', '//evil.example/', 'javascript:alert(1)'):
             response = self.upload(photo(), next=target)
             self.assertEqual(response.json(), {'redirect': '/'})
+
+
+class ChunkedUploadTests(PhotonestTestCase):
+    ID = 'a' * 32
+
+    def setUp(self):
+        super().setUp()
+        self.media_root = self.enterContext(tempfile.TemporaryDirectory(prefix='photonest-test-'))
+        self.enterContext(override_settings(MEDIA_ROOT=self.media_root))
+
+    def chunk(self, offset, content, upload_id=ID):
+        return self.client.post(
+            f'/posts/upload/?id={upload_id}&offset={offset}', content,
+            content_type='application/octet-stream',
+        )
+
+    def publish(self, name='foto.jpg', size=0, upload_id=ID, **data):
+        return self.client.post(reverse('create_post'), {
+            'school_class': self.school_class.pk, 'description': 'Neu', 'next': '/gallery',
+            'uploads': json.dumps({'id': upload_id, 'name': name, 'size': size}), **data,
+        }, **XHR)
+
+    def staged(self):
+        return [p for p in Path(self.media_root, 'staging').rglob('*') if p.is_file()]
+
+    def test_chunks_become_the_original_file(self):
+        content = photo().read()
+        self.assertEqual(self.chunk(0, content[:1000]).json(), {'size': 1000})
+        self.assertEqual(self.chunk(1000, content[1000:]).json(), {'size': len(content)})
+        response = self.publish('../../böse/Foto 1.jpg', len(content))
+        self.assertEqual(response.json(), {'redirect': '/gallery'})
+        media = Post.objects.get().media_files.get()
+        self.assertEqual(media.media_file.read(), content)
+        self.assertEqual(media.media_type, 'photo')
+        self.assertRegex(media.media_file.name, r'^photonest/\d{4}/\d\d/\d\d/Foto_1\w*\.jpg$')
+        self.assertEqual(self.staged(), [])
+
+    def test_repeated_chunk_after_a_lost_answer_changes_nothing(self):
+        self.chunk(0, b'abc')
+        self.chunk(3, b'def')
+        self.assertEqual(self.chunk(3, b'def').json(), {'size': 6})
+        self.assertEqual(self.staged()[0].read_bytes(), b'abcdef')
+
+    def test_gap_is_rejected(self):
+        self.assertEqual(self.chunk(5, b'abc').status_code, 409)
+
+    def test_editing_accepts_chunked_files_too(self):
+        post, content = self.make_post(), photo().read()
+        self.chunk(0, content)
+        response = self.client.post(reverse('edit_post', args=[post.pk]), {
+            'school_class': self.school_class.pk, 'description': 'x',
+            'uploads': json.dumps({'id': self.ID, 'name': 'neu.jpg', 'size': len(content)}),
+        }, **XHR)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(post.media_files.count(), 2)
+
+    def test_incomplete_or_foreign_files_are_not_published(self):
+        content = photo().read()
+        self.chunk(0, content[:-1])
+        self.assertIn('nicht vollständig', self.publish(size=len(content)).json()['errors'][0])
+        self.client.force_login(self.other)
+        self.assertEqual(self.publish(size=len(content) - 1).status_code, 400)
+        self.assertFalse(Post.objects.exists())
+
+    def test_files_stay_ready_when_the_form_has_errors(self):
+        content = photo().read()
+        self.chunk(0, content)
+        self.assertEqual(self.publish(size=len(content), description='').status_code, 400)
+        self.assertEqual(self.publish(size=len(content)).status_code, 200)
+
+    def test_content_is_checked_as_well(self):
+        self.chunk(0, b'kein bild')
+        self.assertIn('foto.jpg', self.publish(size=9).json()['errors'][0])
+
+    def test_nonsense_is_rejected(self):
+        for upload_id in ('', '../../../etc/passwd', 'A' * 32, 'a' * 31):
+            self.assertEqual(self.chunk(0, b'x', upload_id).status_code, 400)
+        for offset in ('', '-1', 'x'):
+            self.assertEqual(self.chunk(offset, b'x').status_code, 400)
+        self.assertEqual(self.chunk(0, b'').status_code, 400)
+        self.assertEqual(self.chunk(0, b'x' * (uploads.CHUNK_BYTES + 1)).status_code, 400)
+        for entry in ('kein json', '[]', '{}', '{"id": 1, "name": "x", "size": 1}'):
+            self.assertEqual(self.publish(uploads=entry).status_code, 400)
+        self.client.logout()
+        self.assertEqual(self.chunk(0, b'x').status_code, 302)
+        self.assertEqual(self.staged(), [])
+
+    @override_settings(MAX_UPLOAD_MB=1)
+    def test_limit_counts_all_files_of_a_post(self):
+        megabyte = 1024 * 1024
+        self.assertEqual(self.chunk(0, b'x' * (megabyte + 1)).status_code, 400)
+        entries = []
+        for upload_id in ('b' * 32, 'c' * 32):
+            content = photo().read().ljust(megabyte * 2 // 3, b'\0')
+            self.assertEqual(self.chunk(0, content, upload_id).status_code, 200)
+            entries.append(json.dumps({'id': upload_id, 'name': 'a.jpg', 'size': len(content)}))
+        self.assertIn('höchstens 1 MB', self.publish(uploads=entries).json()['errors'][0])
+        self.assertEqual(self.publish(uploads=entries[:1]).status_code, 200)
+
+    def test_full_disk_is_reported_instead_of_filled_up(self):
+        with mock.patch('photonest.uploads.shutil.disk_usage', return_value=mock.Mock(free=10)):
+            with self.assertLogs('photonest.uploads', 'ERROR'):
+                response = self.chunk(0, b'x')
+        self.assertEqual(response.status_code, 507)
+        self.assertIn('Speicherplatz', response.json()['errors'][0])
+
+    def test_abandoned_uploads_are_removed(self):
+        self.chunk(0, b'alt')
+        old = self.staged()[0]
+        os.utime(old, (0, 0))
+        self.chunk(0, b'neu', 'b' * 32)
+        self.assertFalse(old.exists())
+        self.assertEqual(len(self.staged()), 1)
+
+    def test_size_label(self):
+        labels = [uploads.size_label(n) for n in (200, 1000, 1500, 2000)]
+        self.assertEqual(labels, ['200 MB', '1 GB', '1,5 GB', '2 GB'])
 
 
 class PermissionTests(PhotonestTestCase):
@@ -400,6 +529,19 @@ class StatsTests(PhotonestTestCase):
         # Dieselbe Person darf mehrere Posts liken, jeder Like zählt
         row = stats.class_ranking().get(pk=self.school_class.pk)
         self.assertEqual((row.total_uploads, row.total_likes, row.total_uses), (2, 3, 1))
+
+    def test_every_class_only_counts_its_own_likes(self):
+        other_class = SchoolClass.objects.create(class_name='1AFME', color='#FEC210')
+        self.make_post(media=0).likes.set([self.other])
+        for _ in range(2):  # dieselben Personen liken zwei Posts: vier Likes, nicht zwei
+            post = self.make_post(media=0)
+            Post.objects.filter(pk=post.pk).update(school_class=other_class)
+            post.likes.set([self.other, self.moderator])
+        response = self.client.get('/dashboard?tab=classes')
+        self.assertEqual(
+            [(row.class_name, row.total_likes) for row in response.context['rows']],
+            [('1AFME', 4), ('3AHIT', 1)],
+        )
 
     def test_class_ranking_only_covers_current_school_year(self):
         start, _ = stats.school_year()

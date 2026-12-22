@@ -19,8 +19,8 @@
       {% endfor %}
     </div>
     {% if medias|length > 1 %}
-    <button type="button" data-carousel-prev aria-label="Vorheriges Medium" class="btn btn-circle absolute top-1/2 left-3 -translate-y-1/2 border-0 bg-black/55 text-white hover:bg-black/80">{% icon "chevron-left" %}</button>
-    <button type="button" data-carousel-next aria-label="Nächstes Medium" class="btn btn-circle absolute top-1/2 right-3 -translate-y-1/2 border-0 bg-black/55 text-white hover:bg-black/80">{% icon "chevron-right" %}</button>
+    <button type="button" data-carousel-prev aria-label="Vorheriges Medium" class="btn btn-circle absolute inset-y-0 left-3 my-auto border-0 bg-black/55 text-white hover:bg-black/80">{% icon "chevron-left" %}</button>
+    <button type="button" data-carousel-next aria-label="Nächstes Medium" class="btn btn-circle absolute inset-y-0 right-3 my-auto border-0 bg-black/55 text-white hover:bg-black/80">{% icon "chevron-right" %}</button>
     <span class="absolute top-3 left-3 rounded-full bg-black/60 px-3 py-1 text-sm font-semibold text-white tabular-nums"><span data-carousel-index>1</span> / {{ medias|length }}</span>
     {% endif %}
   </div>
