@@ -1,4 +1,5 @@
 import os
+import re
 import tempfile
 import zipfile
 from datetime import UTC
@@ -13,6 +14,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import connection
+from django.db.models import Max
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -80,15 +82,25 @@ def get_visible_post(request, post_id):
     return post
 
 
-def paginate_gallery(request):
+def filter_gallery(request):
     post_filter = PostFilter(
         request.GET, queryset=Post.objects.for_display(request.user), request=request
     )
     # Eindeutige Reihenfolge, sonst tauchen Posts beim Nachladen doppelt oder gar nicht auf
     ordering = post_filter.qs.query.order_by or ('-uploaded_at',)
-    posts = post_filter.qs.order_by(*ordering, '-pk')
+    return post_filter, post_filter.qs.order_by(*ordering, '-pk')
+
+
+def paginate_gallery(request):
+    post_filter, posts = filter_gallery(request)
     paginator = Paginator(posts, django_settings.PAGINATION_LIMIT)
     return post_filter, paginator.get_page(request.GET.get('page'))
+
+
+def latest_post_id():
+    """Ab hier gilt ein Post für die geöffnete Seite als neu. Vor den Posts selbst
+    abfragen: Was dazwischen dazukommt, wird dann höchstens doppelt gemeldet."""
+    return Post.objects.aggregate(latest=Max('pk'))['latest'] or 0
 
 
 # ----------------------------------------------------------------------------
@@ -97,8 +109,10 @@ def paginate_gallery(request):
 
 @login_required
 def home(request):
+    latest = latest_post_id()
     posts = Post.objects.visible().for_display(request.user)
     return render(request, 'photonest/sites/home.html', {
+        'latest_post_id': latest,
         'newest_posts': posts.order_by('-uploaded_at', '-pk')[:4],
         'top_posts': posts.filter(_like_count__gt=0).order_by('-_like_count', '-uploaded_at')[:4],
     })
@@ -106,6 +120,7 @@ def home(request):
 
 @login_required
 def gallery(request):
+    latest = latest_post_id()
     post_filter, page_obj = paginate_gallery(request)
     # Nur Felder, die es für diese Person gibt und die etwas einschränken
     active = [
@@ -115,6 +130,10 @@ def gallery(request):
     return render(request, 'photonest/sites/gallery.html', {
         'form': post_filter.form,
         'page_obj': page_obj,
+        # Neue Posts gehören nur bei „Neueste zuerst“ sicher nach oben
+        'latest_post_id': (
+            latest if request.GET.get('ordering', '') in ('', '-uploaded_at') else None
+        ),
         'active_filters': active,
         # Die Suche ist immer sichtbar und zählt nicht zu den eingeklappten Filtern
         'active_filter_count': len([name for name in active if name != 'q']),
@@ -129,6 +148,33 @@ def gallery_load_more(request):
             'photonest/elements/post_cards.html', {'posts': page_obj}, request=request
         ),
         'next_page': page_obj.next_page_number() if page_obj.has_next() else None,
+    })
+
+
+@login_required
+@require_GET
+def post_updates(request):
+    """Hält eine geöffnete Seite aktuell: Likes und Verbleib der gezeigten Posts (`ids`)
+    und alles, was mit denselben Filtern seit dem Post `after` dazugekommen ist."""
+    latest = latest_post_id()
+    shown = Post.objects.all() if is_moderator(request.user) else Post.objects.visible()
+    ids = re.findall(r'\d{1,9}', request.GET.get('ids', ''))[:200]
+    _, posts = filter_gallery(request)
+    after = request.GET.get('after', '')
+    limit = django_settings.PAGINATION_LIMIT
+    fresh = list(posts.filter(pk__gt=after)[:limit + 1]) if re.fullmatch(r'\d{1,9}', after) else []
+    too_many = len(fresh) > limit  # z. B. nach Tagen im Hintergrund: Dann hilft nur Neuladen
+    return JsonResponse({
+        'latest': latest,
+        'total': posts.count(),
+        'posts': {
+            pk: reactions for pk, *reactions in shown.with_reactions(request.user)
+            .filter(pk__in=ids).values_list('pk', '_like_count', 'is_liked', 'is_favored')
+        },
+        'too_many': too_many,
+        'html': render_to_string(
+            'photonest/elements/post_cards.html', {'posts': fresh}, request=request
+        ) if fresh and not too_many else '',
     })
 
 

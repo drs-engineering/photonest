@@ -11,6 +11,7 @@ urlpatterns = [
     path('posts/create/', views.create_post, name='create_post'),
     path('posts/upload/', views.upload_chunk, name='upload_chunk'),
     path('posts/upload-form/', views.upload_form, name='upload_form'),
+    path('posts/updates/', views.post_updates, name='post_updates'),
     path('posts/<int:post_id>/view/', views.view_post, name='view_post'),
     path('posts/<int:post_id>/detail/', views.post_detail, name='post_detail'),
     path('posts/<int:post_id>/edit/', views.edit_post, name='edit_post'),

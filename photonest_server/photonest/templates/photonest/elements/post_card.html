@@ -1,5 +1,5 @@
 {% load photonest_tags %}
-<article data-post="{{ post.id }}" class="group min-w-0">
+<article data-post="{{ post.id }}" class="group min-w-0 scroll-my-20">
   <a href="{% url 'view_post' post.id %}" data-post-open="{% url 'post_detail' post.id %}" class="relative block aspect-[4/5] overflow-hidden rounded-box bg-base-200">
     {% with media=post.media_files.all.0 %}
       {% if not media %}

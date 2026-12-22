@@ -16,10 +16,9 @@
     <h2 class="text-2xl font-extrabold md:text-3xl">Neueste Beiträge</h2>
     <a href="{% url 'gallery' %}" class="btn btn-ghost">Alle ansehen {% icon "chevron-right" "size-4" %}</a>
   </div>
-  {% if newest_posts %}
-  <div class="post-grid">{% include 'photonest/elements/post_cards.html' with posts=newest_posts eager=True %}</div>
-  {% else %}
-  {% include 'photonest/elements/empty.html' with title="Noch keine Beiträge" text="Lade das erste Foto hoch und mach den Anfang." %}
+  <div class="post-grid" data-live="{% url 'post_updates' %}" data-live-latest="{{ latest_post_id }}" data-live-limit="4">{% include 'photonest/elements/post_cards.html' with posts=newest_posts eager=True %}</div>
+  {% if not newest_posts %}
+  <div data-live-empty>{% include 'photonest/elements/empty.html' with title="Noch keine Beiträge" text="Lade das erste Foto hoch und mach den Anfang." %}</div>
   {% endif %}
 </section>
 

@@ -4,7 +4,7 @@
 <dialog id="post-dialog" class="modal max-md:modal-bottom" aria-label="Beitrag">
   <div class="modal-box max-h-[96dvh] max-w-6xl overflow-y-auto p-0">
     <button type="button" data-dialog-close class="btn btn-circle btn-sm absolute top-3 right-3 z-10 size-10" aria-label="Schließen">{% icon "x" %}</button>
-    <div data-dialog-body></div>
+    <div data-dialog-body tabindex="-1" class="outline-none"></div>
   </div>
   <form method="dialog" class="modal-backdrop"><button aria-label="Schließen"></button></form>
 </dialog>
@@ -52,6 +52,27 @@
       <button type="submit" class="btn btn-warning">{% icon "flag" "size-4" %} Melden</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="shortcuts-dialog" class="modal" aria-labelledby="shortcuts-title">
+  <div class="modal-box max-w-md">
+    <button type="button" data-dialog-close class="btn btn-circle btn-ghost btn-sm absolute top-3 right-3 size-10" aria-label="Schließen">{% icon "x" %}</button>
+    <h2 id="shortcuts-title" class="text-xl font-bold">Tastenkürzel</h2>
+    <dl class="mt-4 grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3">
+      <dt><kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd></dt><dd>Bilder durchschalten, danach weiter zum nächsten Beitrag</dd>
+      <dt><kbd class="kbd">J</kbd> <kbd class="kbd">K</kbd></dt><dd>Nächster und vorheriger Beitrag</dd>
+      <dt><kbd class="kbd">F</kbd></dt><dd>Vollbild</dd>
+      <dt><kbd class="kbd">L</kbd></dt><dd>Gefällt mir</dd>
+      {% if is_moderator %}<dt><kbd class="kbd">S</kbd></dt><dd>Als Favorit merken</dd>{% endif %}
+      <dt><kbd class="kbd">Leertaste</kbd></dt><dd>Video abspielen und anhalten</dd>
+      <dt><kbd class="kbd">M</kbd></dt><dd>Ton des Videos ein und aus</dd>
+      <dt><kbd class="kbd">/</kbd></dt><dd>Suchen</dd>
+      <dt><kbd class="kbd">N</kbd></dt><dd>Neuer Beitrag</dd>
+      <dt><kbd class="kbd">Esc</kbd></dt><dd>Schließen</dd>
+      <dt><kbd class="kbd">?</kbd></dt><dd>Diese Übersicht</dd>
+    </dl>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button aria-label="Schließen"></button></form>
 </dialog>
 
 <dialog id="lightbox" class="m-0 h-dvh max-h-none w-screen max-w-none bg-black" aria-label="Foto in voller Größe">
